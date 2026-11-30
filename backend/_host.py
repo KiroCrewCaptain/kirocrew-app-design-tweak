@@ -394,7 +394,7 @@ def get_ppid(pid: int) -> int:
             for line in handle:
                 if line.startswith("PPid:"):
                     value = line.split(":", 1)[1].strip()
-                    return int(value) if value.isdigit() else 0
+                    return int(value) if value.isdecimal() else 0
     except OSError:
         pass
     return 0
@@ -471,8 +471,11 @@ def kill_own_tree(proc: Any, pgid: int | None, sig: int = SIGTERM) -> bool:
 
     Windows: ``taskkill /T /F`` on the child's pid, resolved from the fixed
     system directories, and only while the child is running (this process's
-    handle on it keeps the pid from being reused). Without a trusted
-    ``taskkill`` the child alone is terminated through that handle.
+    handle on it keeps the pid from being reused). ``/T`` reaches the processes
+    whose recorded parent is that pid, which Windows never clears, so an orphan
+    whose dead parent once held the same pid is reached too; the host's own
+    ``kill_process_tree`` has the same reach. Without a trusted ``taskkill``
+    the child alone is terminated through that handle.
 
     Returns whether a stop was sent.
     """

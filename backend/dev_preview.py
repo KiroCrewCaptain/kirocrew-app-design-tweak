@@ -21,8 +21,9 @@ from typing import Any, ClassVar, NamedTuple, cast
 # Mostly macOS/Linux install prefixes: `node_bin_dirs` drops a directory that
 # does not exist, and on Windows it skips the drive-less `/...` entries outright,
 # so there resolution falls back to PATH and the `~` entries. nvm is not listed
-# here: its per-version dirs come from `kiro_crew.env.nvm_version_bin_dirs`
-# (both `~/.nvm` and the XDG root), read through `server._nvm_version_bin_dirs`.
+# here: its per-version dirs come from the host's `nvm_version_bin_dirs`
+# (both `~/.nvm` and the XDG root, through the backend SDK), read through
+# `server._nvm_version_bin_dirs`.
 NODE_BIN_DIRS = (
     "/opt/homebrew/bin",  # homebrew, Apple silicon
     "/usr/local/bin",  # homebrew (Intel) / manual installs
@@ -82,8 +83,8 @@ PROC_TREE_MAX_DEPTH = 16
 #
 # `detect_dev_servers` answers "which listener belongs to this folder" through
 # pid -> working directory, and that mapping has no cross-platform source in this
-# repo — `platform_compat.process_cwd` documents `None` on Windows and psutil is
-# not a dependency, while the `lsof` path is simply absent on a host that never
+# repo — the host offers no pid -> cwd source to an app and psutil is not a
+# dependency, while the `lsof` path is simply absent on a host that never
 # installed it. For a listener we do NOT own that is a real limit. For one we
 # spawned ourselves it is not: the pid is already known, so the only missing fact
 # is the port, and every dev server in `DEV_SCRIPTS` range prints it ("Local:
@@ -390,7 +391,7 @@ def netstat_port_listeners(runtime: Any, port: int) -> list[PortListener]:
         if parts[2] not in ("0.0.0.0:0", "[::]:0") and parts[3].upper() != "LISTENING":
             continue
         local = parts[1]
-        if not local.endswith(suffix) or not parts[-1].isdigit():
+        if not local.endswith(suffix) or not parts[-1].isdecimal():
             continue
         entry = PortListener(
             int(parts[-1]),

@@ -22,6 +22,26 @@ from backend import _host, dev_preview, server
 posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
 
 
+class _ModuleWith:
+    """A module as ``_host`` sees it, with only the named attributes replaced.
+
+    The global ``os``, ``time`` and ``subprocess`` modules are shared by every
+    thread in the process, the real host's own helpers included, so a fake is
+    handed to ``_host`` alone.
+    """
+
+    def __init__(self, module, **overrides) -> None:
+        self._module = module
+        self.__dict__.update(overrides)
+
+    def __getattr__(self, name: str):
+        return getattr(self._module, name)
+
+
+def _patch_host(monkeypatch, name: str, **overrides) -> None:
+    monkeypatch.setattr(_host, name, _ModuleWith(getattr(_host, name), **overrides))
+
+
 # --- paths and the state-file rename ---------------------------------------------------
 
 
@@ -49,8 +69,8 @@ def test_a_held_destination_is_retried_on_windows(monkeypatch):
             raise PermissionError("held by a reader")
 
     monkeypatch.setattr(_host, "IS_POSIX", False)
-    monkeypatch.setattr(_host.os, "replace", replace)
-    monkeypatch.setattr(_host.time, "sleep", lambda _s: None)
+    _patch_host(monkeypatch, "os", replace=replace)
+    _patch_host(monkeypatch, "time", sleep=lambda _s: None)
     _host.replace_file("a", "b")
     assert calls == [("a", "b")] * 3
 
@@ -63,8 +83,8 @@ def test_the_retry_is_bounded_and_the_last_failure_propagates(monkeypatch):
         raise PermissionError("held for good")
 
     monkeypatch.setattr(_host, "IS_POSIX", False)
-    monkeypatch.setattr(_host.os, "replace", replace)
-    monkeypatch.setattr(_host.time, "sleep", lambda _s: None)
+    _patch_host(monkeypatch, "os", replace=replace)
+    _patch_host(monkeypatch, "time", sleep=lambda _s: None)
     with pytest.raises(PermissionError):
         _host.replace_file("a", "b")
     assert len(calls) == _host._REPLACE_ATTEMPTS
@@ -78,7 +98,7 @@ def test_posix_never_retries_a_refused_rename(monkeypatch):
         raise PermissionError("not yours")
 
     monkeypatch.setattr(_host, "IS_POSIX", True)
-    monkeypatch.setattr(_host.os, "replace", replace)
+    _patch_host(monkeypatch, "os", replace=replace)
     with pytest.raises(PermissionError):
         _host.replace_file("a", "b")
     assert calls == [1]
@@ -243,7 +263,7 @@ class _Child:
 @pytest.mark.parametrize("pid", [None, 0, 1, -5, True, "4321"])
 def test_no_pid_it_cannot_trust_is_signalled(monkeypatch, pid):
     sent: list[tuple] = []
-    monkeypatch.setattr(_host.os, "killpg", lambda *a: sent.append(a), raising=False)
+    _patch_host(monkeypatch, "os", killpg=lambda *a: sent.append(a))
     child = _Child(4321)
     child.pid = pid
     assert _host.kill_own_tree(child, pid, _host.SIGTERM) is False
@@ -253,8 +273,7 @@ def test_no_pid_it_cannot_trust_is_signalled(monkeypatch, pid):
 @posix_only
 def test_posix_signals_the_childs_own_group_while_it_is_unreaped(monkeypatch):
     sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(_host.os, "killpg", lambda pgid, sig: sent.append((pgid, sig)))
-    monkeypatch.setattr(_host.os, "getpgrp", lambda: 1)
+    _patch_host(monkeypatch, "os", killpg=lambda pgid, sig: sent.append((pgid, sig)), getpgrp=lambda: 1)
     child = _Child(4321)
     assert _host.kill_own_tree(child, 4321, _host.SIGTERM) is True
     assert sent == [(4321, _host.SIGTERM)] and child.signals == []
@@ -263,7 +282,7 @@ def test_posix_signals_the_childs_own_group_while_it_is_unreaped(monkeypatch):
 @posix_only
 def test_posix_never_signals_a_group_once_the_child_is_reaped(monkeypatch):
     sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(_host.os, "killpg", lambda pgid, sig: sent.append((pgid, sig)))
+    _patch_host(monkeypatch, "os", killpg=lambda pgid, sig: sent.append((pgid, sig)))
     child = _Child(4321, returncode=0)
     assert _host.kill_own_tree(child, 4321, _host.SIGKILL) is False
     assert sent == [] and child.signals == []
@@ -273,8 +292,7 @@ def test_posix_never_signals_a_group_once_the_child_is_reaped(monkeypatch):
 @pytest.mark.parametrize("pgid", [None, 99, 1])
 def test_posix_signals_the_child_alone_when_the_group_is_not_its_own(monkeypatch, pgid):
     sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(_host.os, "killpg", lambda g, sig: sent.append((g, sig)))
-    monkeypatch.setattr(_host.os, "getpgrp", lambda: 1)
+    _patch_host(monkeypatch, "os", killpg=lambda g, sig: sent.append((g, sig)), getpgrp=lambda: 1)
     child = _Child(4321)
     assert _host.kill_own_tree(child, pgid, _host.SIGTERM) is True
     assert sent == [] and child.signals == [_host.SIGTERM]
@@ -283,8 +301,7 @@ def test_posix_signals_the_child_alone_when_the_group_is_not_its_own(monkeypatch
 @posix_only
 def test_posix_never_signals_this_processs_own_group(monkeypatch):
     sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(_host.os, "killpg", lambda g, sig: sent.append((g, sig)))
-    monkeypatch.setattr(_host.os, "getpgrp", lambda: 4321)
+    _patch_host(monkeypatch, "os", killpg=lambda g, sig: sent.append((g, sig)), getpgrp=lambda: 4321)
     child = _Child(4321)
     assert _host.kill_own_tree(child, 4321, _host.SIGTERM) is True
     assert sent == [] and child.signals == [_host.SIGTERM]

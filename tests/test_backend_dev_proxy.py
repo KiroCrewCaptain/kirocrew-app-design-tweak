@@ -921,7 +921,8 @@ class TestDevProcCrossPlatform:
     """Starting and stopping a project's dev server must not use POSIX-only calls.
 
     `os.getpgid` / `os.killpg` do not exist on Windows and `start_new_session=True`
-    raises there, so the spawn path has to go through `platform_compat`.
+    raises there, so the spawn path asks `IS_POSIX` and the stop goes through
+    `_host.kill_own_tree`.
     """
 
     def test_no_direct_posix_process_calls(self):
