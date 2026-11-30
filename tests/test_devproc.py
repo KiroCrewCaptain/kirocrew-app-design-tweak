@@ -19,7 +19,6 @@ import pytest  # noqa: F401 (collection marker)
 
 from backend import server
 from backend._host import IS_POSIX
-from tests import host_double
 
 # `os.getpgid` does not exist on Windows, so `patch("os.getpgid")` raises
 # AttributeError there rather than exercising anything. The production code
@@ -854,11 +853,14 @@ class TestStartDevProc:
         # a pattern only a loaded companion's CredentialPolicy knows.
         companion_secret = "COMPANIONONLYTOKEN-do-not-leak"
 
+        # The pass this run has: the host's own, or the double's baseline floor.
+        baseline_scrub = server.scrub_text
+
         def fake_context_redact(text):
             # Model a composed companion: apply the companion-only pattern first,
             # then fall through to the baseline floor for everything else.
             scrubbed = text.replace(companion_secret, "[REDACTED: credential]")
-            return host_double.scrub_text(scrubbed)
+            return baseline_scrub(scrubbed)
 
         monkeypatch.setattr(server, "scrub_text", fake_context_redact)
 
@@ -882,7 +884,7 @@ class TestStartDevProc:
         assert result["ok"] is False
         # Premise guard: the baseline floor alone does NOT mask this token, so a
         # clean tail proves the context-aware redactor ran.
-        assert companion_secret in server._redact_text(payload)
+        assert companion_secret in baseline_scrub(payload)
         # The companion-only credential must not reach the returned tail, while
         # the legitimate trailer after it is still shown.
         assert companion_secret not in result["log"]

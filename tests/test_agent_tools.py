@@ -31,6 +31,7 @@ from typing import Any
 from backend import server
 from tests.design_tweak_backend_helpers import _JsonHandler
 from tests.design_tweak_backend_helpers import isolated_queue_fixture  # noqa: F401
+from tests.synthetic_credentials import github_classic
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 _TOOL = "design_tweak_update_thread"
@@ -227,7 +228,8 @@ def _call(arguments: dict[str, Any]) -> _JsonHandler:
 def test_a_call_lands_on_the_comment_thread_redacted(isolated_queue):
     """The whole path: the tool call becomes the stored progress note and the done dot."""
     _seed_sent_request(isolated_queue)
-    secret = "ghp_" + "A" * 36
+    # Checksum-valid, as the host masks a GitHub token only when it is one.
+    secret = github_classic(seed=7)
     handler = _call({"request_id": "req1", "comment_id": "c1", "text": f"editing, {secret}"})
     assert handler.json_sent[-1][0] == 200
     handler = _call({"request_id": "req1", "comment_id": "c1", "status": "done"})
