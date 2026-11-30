@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from ._host import replace_with_retry, strip_extended_length_prefix
+    from ._host import replace_file, strip_extended_length_prefix
 except ImportError:  # pragma: no cover - the spawned-script form
-    from _host import replace_with_retry, strip_extended_length_prefix  # type: ignore[no-redef]
+    from _host import replace_file, strip_extended_length_prefix  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -586,7 +586,7 @@ def atomic_write_json(
             runtime.os.fsync(descriptor)
         finally:
             runtime.os.close(descriptor)
-        replace_with_retry(temporary, path)
+        replace_file(temporary, path)
     finally:
         if runtime.os.path.exists(temporary):
             runtime.os.unlink(temporary)

@@ -11,13 +11,13 @@ restates the rule the app relies on, narrowly:
   a credential dot-dir sits under it;
 - the link-safe read: a regular, singly linked, non-link file inside its root,
   read up to ``max_bytes`` (larger raises ``FileTooLargeError``);
-- the redaction floor: the credential shapes the tests use (an AWS access key id,
-  an Anthropic or OpenAI key, a GitHub or Slack token, a labelled secret, a PEM
-  private key), each rewritten to ``[REDACTED: credential]``; a URL whose query or
-  path carries one is rewritten to ``[REDACTED: suspicious URL to <host>]``;
-- the context redaction is the baseline floor (no companion loaded);
-- the listener and process helpers have the host's shapes; the tests that care
-  replace them;
+- the outbound redaction pass (``scrub_text``): the credential shapes the tests
+  use (an AWS access key id, an Anthropic or OpenAI key, a GitHub or Slack token,
+  a labelled secret, a PEM private key), each value rewritten to
+  ``[REDACTED: credential]`` wherever it stands, a URL included, which keeps
+  every other character; no companion is loaded;
+- the loopback predicate has the host's shape; ``get_ppid`` answers "no parent
+  known", and the tests that care replace it;
 - ``trusted_system_bin`` looks only in the fixed system directories.
 
 ``tests/test_host_stand_ins.py`` checks the real stand-ins in ``backend/_host.py``
@@ -31,18 +31,14 @@ import os
 import re
 import stat
 from pathlib import Path
-from typing import Any, Iterator, NamedTuple
+from typing import Iterator
 
 import pytest
 
+from backend.dev_preview import PortListener  # noqa: F401 -- the listener record tests build
+
 DENIED_ROOT_PARTS = frozenset({".ssh", ".aws", ".gnupg", ".kube", ".docker"})
 _CREDENTIAL_FILES = frozenset({".netrc", ".git-credentials", ".pypirc"})
-
-
-class PortListener(NamedTuple):
-    pid: int
-    address: str
-    family: str = ""
 
 
 class FileTooLargeError(Exception):
@@ -61,9 +57,9 @@ def _within(child: str, parent: str) -> bool:
     return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
 
 
-def is_sensitive_path(path_str: str, base_dir: str | None = None) -> bool:
+def is_sensitive_path(path_str: str) -> bool:
     try:
-        real = os.path.realpath(os.path.join(base_dir or "", os.path.expanduser(str(path_str))))
+        real = os.path.realpath(os.path.expanduser(str(path_str)))
     except (OSError, ValueError):
         return True
     home = _home()
@@ -73,11 +69,9 @@ def is_sensitive_path(path_str: str, base_dir: str | None = None) -> bool:
     return Path(real).name in _CREDENTIAL_FILES
 
 
-def path_contains_sensitive(
-    dir_str: str, base_dir: str | None = None, *, pre_resolved: bool = False
-) -> bool:
+def path_contains_sensitive(dir_str: str) -> bool:
     try:
-        real = dir_str if pre_resolved else os.path.realpath(str(dir_str))
+        real = os.path.realpath(str(dir_str))
     except (OSError, ValueError):
         return True
     if is_sensitive_path(real):
@@ -88,11 +82,9 @@ def path_contains_sensitive(
 
 def safe_read_file_bytes_nolink(
     raw: str,
-    within_root: str | None = None,
     *,
+    within_root: str | None = None,
     max_bytes: int | None = None,
-    allow_truncate: bool = False,
-    **_kwargs: Any,
 ) -> bytes | None:
     path = os.path.abspath(str(raw))
     if is_sensitive_path(path):
@@ -112,13 +104,11 @@ def safe_read_file_bytes_nolink(
     except OSError:
         return None
     if max_bytes is not None and len(data) > max_bytes:
-        if allow_truncate:
-            return data[:max_bytes]
         raise FileTooLargeError(path)
     return data
 
 
-# --- redaction floor ----------------------------------------------------------------
+# --- outbound redaction pass ---------------------------------------------------------
 
 _PEM = r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)?"
 _CREDENTIAL = re.compile(
@@ -134,41 +124,15 @@ _CREDENTIAL = re.compile(
         )
     )
 )
-_URL = re.compile(r"https?://([A-Za-z0-9.-]+)(?::\d+)?[^\s\"'<>]*")
-_LOOPBACK = frozenset({"localhost", "127.0.0.1"})
 
 
 def iter_credential_matches(text: str) -> Iterator[re.Match[str]]:
     return _CREDENTIAL.finditer(text)
 
 
-def redact_credentials(text: str, **_kwargs: Any) -> tuple[str, list[str]]:
-    found: list[str] = []
-
-    def sub(_match: re.Match[str]) -> str:
-        found.append("credential")
-        return "[REDACTED: credential]"
-
-    return _CREDENTIAL.sub(sub, text), found
-
-
-def redact_exfiltration_urls(text: str, **_kwargs: Any) -> tuple[str, list[str]]:
-    found: list[str] = []
-
-    def sub(match: re.Match[str]) -> str:
-        host = match.group(1).lower()
-        if host in _LOOPBACK or not _CREDENTIAL.search(match.group(0)):
-            return match.group(0)
-        found.append(host)
-        return f"[REDACTED: suspicious URL to {host}]"
-
-    return _URL.sub(sub, text), found
-
-
-def redact_via_context(text: str) -> str:
-    text, _ = redact_exfiltration_urls(text)
-    text, _ = redact_credentials(text)
-    return text
+def scrub_text(text: str) -> str:
+    """Each credential value masked in place, as the host's pass masks it."""
+    return _CREDENTIAL.sub("[REDACTED: credential]", text)
 
 
 # --- platform helpers ----------------------------------------------------------------------
@@ -178,10 +142,6 @@ _LOOPBACK_COVERING = frozenset({"127.0.0.1", "::ffff:127.0.0.1", "0.0.0.0", "::"
 
 def address_covers_loopback(address: str) -> bool:
     return address.strip("[]").lower() in _LOOPBACK_COVERING
-
-
-def find_port_listeners(port: int) -> list[PortListener]:
-    return []
 
 
 def get_ppid(pid: int) -> int:
@@ -230,16 +190,13 @@ def nvm_version_bin_dirs() -> tuple[str, ...]:
 _NAMES = (
     "FileTooLargeError",
     "address_covers_loopback",
-    "find_port_listeners",
     "get_ppid",
     "is_sensitive_path",
     "iter_credential_matches",
     "nvm_version_bin_dirs",
     "path_contains_sensitive",
-    "redact_credentials",
-    "redact_exfiltration_urls",
-    "redact_via_context",
     "safe_read_file_bytes_nolink",
+    "scrub_text",
     "trusted_system_bin",
 )
 

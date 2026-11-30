@@ -83,13 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return True
         # Query strings can contain project paths, so audit only the route path.
-        rt.sel().log_api_access(
-            caller=rt.APP_NAME,
-            operation="proxy_auth_failed",
-            outcome="denied",
-            source="app",
-            resources=rt.urlparse(self.path).path,
-        )
+        rt.audit_event("proxy_auth_failed", "denied", resources=rt.urlparse(self.path).path)
         self._json(
             401,
             {

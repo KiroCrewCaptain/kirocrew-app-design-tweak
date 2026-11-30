@@ -26,13 +26,11 @@ EVERY_GAP = [
     "sensitive_path",
     "safe_read",
     "redaction",
-    "context_redaction",
     "credential_scan",
     "audit_log",
     "nvm_layout",
-    "platform_paths",
-    "atomic_replace",
-    "platform_process",
+    "trusted_tools",
+    "loopback_check",
 ]
 
 
@@ -58,12 +56,11 @@ def test_every_read_is_refused(tmp_path):
 
 def test_text_is_withheld_not_shown_unredacted():
     secret = "AKIA" + "IOSFODNN7EXAMPLE"
-    for redact in (_host.redact_credentials, _host.redact_exfiltration_urls):
-        text, found = redact(f"key {secret}")
-        assert secret not in text and text == _host.WITHHELD and found
-        assert redact("") == ("", [])
-    assert _host.redact_via_context(f"key {secret}") == _host.WITHHELD
+    assert _host.scrub_text(f"key {secret}") == _host.WITHHELD
+    assert _host.scrub_text("") == ""
     assert server._redact_text(f"note {secret}") == _host.WITHHELD
+    # The failed dev server's log tail goes through the same pass.
+    assert server.scrub_text is _host.scrub_text
 
 
 def test_every_text_file_reads_as_carrying_a_credential():
@@ -74,32 +71,29 @@ def test_every_text_file_reads_as_carrying_a_credential():
 
 
 def test_the_forced_stop_is_distinct_from_the_graceful_one():
-    """Windows has no SIGKILL; the stand-in keeps the host's 9 rather than reusing SIGTERM."""
+    """Windows has no SIGKILL; the constant keeps 9 rather than reusing SIGTERM."""
     assert _host.SIGKILL != _host.SIGTERM
     assert _host.SIGKILL == 9
 
 
-def test_no_listener_is_claimed_and_no_process_is_ours():
-    assert _host.find_port_listeners(5173) == []
+def test_no_listener_is_claimed_and_no_system_tool_is_run():
     assert _host.address_covers_loopback("127.0.0.1") is False
-    assert _host.get_ppid(1234) == 0
     assert _host.trusted_system_bin("lsof") is None
+    assert _host.trusted_system_bin("netstat") is None
+    assert _host.trusted_system_bin("taskkill") is None
     assert _host.nvm_version_bin_dirs() == ()
 
 
-def test_the_state_file_rename_is_a_plain_one(tmp_path):
-    src, dst = tmp_path / "config.json.tmp", tmp_path / "config.json"
-    src.write_text("new", encoding="utf-8")
-    dst.write_text("old", encoding="utf-8")
-    _host.replace_with_retry(src, dst)
-    assert dst.read_text(encoding="utf-8") == "new" and not src.exists()
+def test_an_audit_row_goes_to_the_local_log(caplog):
+    with caplog.at_level("INFO", logger="design-tweak.audit"):
+        _host.audit_event("proxy_auth_failed", "denied", resources="/queue")
+    assert "proxy_auth_failed" in caplog.text and "/queue" in caplog.text
 
 
-def test_the_strip_of_the_extended_length_prefix_is_the_hosts_rule():
-    strip = _host.strip_extended_length_prefix
-    assert strip("\\\\?\\C:\\proj") == "C:\\proj"
-    assert strip("\\\\?\\UNC\\host\\share") == "\\\\host\\share"
-    assert strip("/home/u/proj") == "/home/u/proj"
+def test_the_link_check_is_the_local_one(tmp_path):
+    target = tmp_path / "file.txt"
+    target.write_text("x", encoding="utf-8")
+    assert _host.is_link_or_junction(target) is False
 
 
 class _Probe(server.Handler):

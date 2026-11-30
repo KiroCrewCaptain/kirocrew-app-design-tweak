@@ -921,16 +921,17 @@ class TestDevProcCrossPlatform:
     """Starting and stopping a project's dev server must not use POSIX-only calls.
 
     `os.getpgid` / `os.killpg` do not exist on Windows and `start_new_session=True`
-    raises there, so the spawn path has to go through `platform_compat`.
+    raises there, so the spawn path asks `IS_POSIX` and the stop goes through
+    `_host.kill_own_tree`.
     """
 
     def test_no_direct_posix_process_calls(self):
         src = Path(server.__file__).read_text("utf-8")
-        assert "os.killpg(" not in src, "use platform_compat.kill_process_tree"
+        assert "os.killpg(" not in src, "use _host.kill_own_tree"
         assert "start_new_session=True" not in src, "start_new_session is POSIX-only"
         assert "creationflags=CREATE_NEW_PROCESS_GROUP" in src
 
-    def test_stop_uses_kill_process_tree(self, monkeypatch):
+    def test_stop_uses_kill_own_tree(self, monkeypatch):
         killed: list[tuple[int, int]] = []
 
         class _Proc:
@@ -942,7 +943,9 @@ class TestDevProcCrossPlatform:
                 return 0
 
         monkeypatch.setattr(
-            server, "kill_process_tree", lambda pid, sig: killed.append((pid, sig)) or True
+            server,
+            "kill_own_tree",
+            lambda proc, pgid, sig: killed.append((proc.pid, sig)) or True,
         )
         monkeypatch.setattr(server, "_stop_inject_proxy", lambda rec: None)
         server._DEV_PROCS["p-stop"] = {"proc": _Proc(), "pgid": 4321}
@@ -963,7 +966,9 @@ class TestDevProcCrossPlatform:
                 raise subprocess.TimeoutExpired("dev", timeout or 0)
 
         monkeypatch.setattr(
-            server, "kill_process_tree", lambda pid, sig: killed.append((pid, sig)) or True
+            server,
+            "kill_own_tree",
+            lambda proc, pgid, sig: killed.append((proc.pid, sig)) or True,
         )
         monkeypatch.setattr(server, "_stop_inject_proxy", lambda rec: None)
         server._DEV_PROCS["p-hard"] = {"proc": _Stubborn(), "pgid": 999}

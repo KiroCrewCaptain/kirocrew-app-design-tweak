@@ -227,7 +227,7 @@ this copy differs from the built-in, why, and what Kiro Crew still has to change
 | `app.json` | The app manifest: the spawned backend, the `ui` entry, the agent's progress tool (`agentTools`) and the `l10n` listing copy |
 | `backend/server.py` | The backend the gateway starts (`backend.entryPoint`): a loopback HTTP server behind the gateway's signed proxy at `/apps/design-tweak/api/*` |
 | `backend/http_api.py`, `request_state.py`, `preview_files.py`, `dev_preview.py` | Its routes, the project registry and request queue, the static preview servers, and dev-server discovery with the injecting proxy |
-| `backend/_host.py` | Everything the backend takes from Kiro Crew, each name feature-detected with a stand-in that refuses |
+| `backend/_host.py` | Everything the backend takes from Kiro Crew (public surfaces only), each name feature-detected with a stand-in that refuses, plus the app's own process helpers |
 | `inject/select-to-edit.js` | The overlay injected into the previewed page (Edit mode, pins, comment boxes) |
 | `skills/visual-edit/` | Teaches the agent to work a request and report per comment |
 | `ui/src/` | The dashboard page (React), built against `@kirocrew/app-sdk` |
@@ -244,13 +244,16 @@ this copy differs from the built-in, why, and what Kiro Crew still has to change
 Kiro Crew 0.12.0 or later (`minKiroCrewVersion`); sending a batch needs a Kiro
 Crew whose App Kit reads an exact `permissions.api` entry (`=/api/chat`), which
 Kiro Crew `main` does since kirodotdev/KiroCrew#36344. The backend runs under the
-gateway's own Python and uses only the standard library plus a few Kiro Crew
-functions that have no published App Kit surface for an app's own process yet:
-the proxy signature check, the credential-path check, the link-safe file read,
-the redaction of secrets from text, the security event log, and the helpers that
-list listening ports and stop a process tree. `backend/_host.py` imports each one
-inside a guard; when one is missing the app refuses that capability rather than
-working without it, and `/health` names it under `hostGaps`.
+gateway's own Python and uses only the standard library plus Kiro Crew's public
+surfaces for an app's own process: the App Kit proxy signature check and the
+backend SDK (`kiro_crew.apps.backend_sdk`, App Kit level 18 for every name it
+reads) for the credential-path check, the link-safe file read, the redaction of
+secrets from text, the security event log and the trusted location of a system
+tool. `backend/_host.py` imports each one inside a guard; when one is missing the
+app refuses that capability rather than working without it, and `/health` names
+it under `hostGaps`. Listing the dev server's listening port and stopping its
+process tree are the app's own code, and only ever reach the dev server it
+started.
 
 The agent reports progress through the `design_tweak_update_thread` tool. The
 app declares it in `app.json` (`agentTools`) and serves it from its own backend at

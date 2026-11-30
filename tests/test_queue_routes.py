@@ -483,11 +483,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "Working on it"}
         h, resp = _make_handler("POST", "/thread?id=req1&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": ["c1"]})
 
         assert resp.code == 200
         fp = server._request_file(isolated_queue, "req1")
@@ -506,11 +503,8 @@ class TestThread:
 
         body = {"role": "system", "text": "Batch started"}
         h, resp = _make_handler("POST", "/thread?id=req1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": [""]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": [""]})
 
         assert resp.code == 200
         fp = server._request_file(isolated_queue, "req1")
@@ -532,11 +526,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "All done", "status": "done"}
         h, resp = _make_handler("POST", "/thread?id=req1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": [""]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": [""]})
 
         assert resp.code == 200
         fp = server._request_file(isolated_queue, "req1")
@@ -554,11 +545,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "Starting work"}
         h, resp = _make_handler("POST", "/thread?id=req1&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": ["c1"]})
 
         assert resp.code == 200
         fp = server._request_file(isolated_queue, "req1")
@@ -577,11 +565,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "Note"}
         h, resp = _make_handler("POST", "/thread?id=req1&cid=nonexistent", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": ["nonexistent"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": ["nonexistent"]})
 
         assert resp.code == 404
         assert "not in request" in resp.payload["error"]
@@ -590,11 +575,8 @@ class TestThread:
         """A thread append for a request that doesn't exist must 404."""
         body = {"role": "agent", "text": "Note"}
         h, resp = _make_handler("POST", "/thread?id=ghost&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["ghost"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["ghost"], "cid": ["c1"]})
 
         assert resp.code == 404
 
@@ -602,11 +584,8 @@ class TestThread:
         """A malformed request id must produce a structured 400."""
         body = {"role": "agent", "text": "Note"}
         h, resp = _make_handler("POST", "/thread?id=!!&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["!!"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["!!"], "cid": ["c1"]})
 
         assert resp.code == 400
 
@@ -620,11 +599,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "", "status": ""}
         h, resp = _make_handler("POST", "/thread?id=req1&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": ["c1"]})
 
         assert resp.code == 400
         assert "text or status" in resp.payload["error"]
@@ -640,11 +616,8 @@ class TestThread:
 
         body = {"role": "agent", "text": "", "status": "done"}
         h, resp = _make_handler("POST", "/thread?id=req1&cid=c1", body)
-        with patch.object(server, 'redact_exfiltration_urls',
-                          side_effect=lambda t: (t, False)):
-            with patch.object(server, 'redact_credentials',
-                              side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["req1"], "cid": ["c1"]})
+        with patch.object(server, 'scrub_text', side_effect=lambda t: t):
+            h._h_thread({"id": ["req1"], "cid": ["c1"]})
 
         assert resp.code == 200
         fp = server._request_file(isolated_queue, "req1")
@@ -1111,9 +1084,8 @@ class TestThreadEntryCap:
 
         h, resp = _make_handler("POST", "/thread?id=reqcap",
                                 {"role": "agent", "text": "one more"})
-        with patch.object(server, "redact_exfiltration_urls", side_effect=lambda t: (t, False)):
-            with patch.object(server, "redact_credentials", side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["reqcap"], "cid": [""]})
+        with patch.object(server, "scrub_text", side_effect=lambda t: t):
+            h._h_thread({"id": ["reqcap"], "cid": [""]})
 
         assert resp.code == 429
         assert resp.payload["code"] == "thread_entry_limit"
@@ -1129,9 +1101,8 @@ class TestThreadEntryCap:
 
         h, resp = _make_handler("POST", "/thread?id=reqcap2&cid=c1",
                                 {"role": "agent", "text": "one more"})
-        with patch.object(server, "redact_exfiltration_urls", side_effect=lambda t: (t, False)):
-            with patch.object(server, "redact_credentials", side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["reqcap2"], "cid": ["c1"]})
+        with patch.object(server, "scrub_text", side_effect=lambda t: t):
+            h._h_thread({"id": ["reqcap2"], "cid": ["c1"]})
 
         assert resp.code == 429
         assert resp.payload["code"] == "thread_entry_limit"
@@ -1148,9 +1119,8 @@ class TestThreadEntryCap:
 
         h, resp = _make_handler("POST", "/thread?id=reqcap3",
                                 {"role": "agent", "text": "last one"})
-        with patch.object(server, "redact_exfiltration_urls", side_effect=lambda t: (t, False)):
-            with patch.object(server, "redact_credentials", side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["reqcap3"], "cid": [""]})
+        with patch.object(server, "scrub_text", side_effect=lambda t: t):
+            h._h_thread({"id": ["reqcap3"], "cid": [""]})
 
         assert resp.code == 200
         saved = json.loads(server._request_file(isolated_queue, "reqcap3").read_text())
@@ -1171,9 +1141,8 @@ class TestThreadEntryCap:
 
         h, resp = _make_handler("POST", "/thread?id=reqcap4&cid=c1",
                                 {"role": "agent", "text": "", "status": "done"})
-        with patch.object(server, "redact_exfiltration_urls", side_effect=lambda t: (t, False)):
-            with patch.object(server, "redact_credentials", side_effect=lambda t: (t, False)):
-                h._h_thread({"id": ["reqcap4"], "cid": ["c1"]})
+        with patch.object(server, "scrub_text", side_effect=lambda t: t):
+            h._h_thread({"id": ["reqcap4"], "cid": ["c1"]})
 
         saved = json.loads(server._request_file(isolated_queue, "reqcap4").read_text())
         assert resp.code == 200, "a text-free status update appends nothing and must be allowed"
