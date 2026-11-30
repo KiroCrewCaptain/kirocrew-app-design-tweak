@@ -8,7 +8,7 @@ own `tests/` that tests the app (`test_windows_support.py`), the nine
 `test/test_design_tweak_*.py` files with their shared
 `test/design_tweak_backend_helpers.py`, and the ten website tests named in
 [Tests](#tests). Every change Kiro Crew made to that wheel copy since, up to
-`main` at `af94fac51f`, is ported here too: see
+`main` at `b2582547d9`, is ported here too: see
 [Wheel fixes ported since the snapshot](#wheel-fixes-ported-since-the-snapshot).
 
 Line numbers below refer to that commit unless they name a file in this
@@ -19,7 +19,7 @@ a change here.
 ## What carried over unchanged
 
 - `app.json` `name` (`design-tweak`), `version` (`0.10.0` at the port, `0.10.1`
-  with the wheel fixes below), `author`, `tags`, `skills`, `defaultEnabled`
+  with the wheel fixes below, `0.10.2` once it reaches only public host surfaces), `author`, `tags`, `skills`, `defaultEnabled`
   (`false`), `platform`, `permissions.storage`, every display field, `useCases`
   and `configuration`. `tests/test_manifest_contract.py` compares them with the
   built-in's manifest (`tests/fixtures/builtin-app.json`), the version as never
@@ -59,7 +59,7 @@ a change here.
 | `"entryPoint": "kiro_crew.apps.builtins.design_tweak.backend.server"` (`app.json:38`) | `"entryPoint": "backend/server.py"` | A module-style entry resolves only inside the Kiro Crew package (`apps/backend.py:450-460`, `shipped_builtin_module_path`). A file entry inside the app's own tree is the external form. |
 | A spawned backend | Still a spawned backend, **not** `backend.hooks` | Deliberate. This backend starts the user's own dev server, binds its own loopback preview servers and relays their WebSockets: in-gateway hooks would run all of that inside the gateway process. The launcher wraps an app backend in the OS sandbox and the cgroup ceiling at spawn (`apps/backend.py`), and keeping the process also keeps the proxy path, so `/apps/design-tweak/api/agent-tools` (the agent's progress route, gap 3) and the page's backend paths are the built-in's. The App Kit hook-context seams (`ctx.require_owner`, `ctx.embed`, `ctx.sdk_level`, and level 2's `ctx.lifecycle`, `ctx.turns`, `ctx.untrusted` and `ctx.auto_approve`) have no consumer in a spawned backend, and none of them is something the built-in used. |
 | `from kiro_crew.apps.builtins.design_tweak.backend import dev_preview, http_api, preview_files, request_state` (`backend/server.py:33-38`) | Relative imports, with a script-form fallback (`backend/server.py:33-45`) | The gateway runs a file entry as a script (`python backend/server.py`, working directory the app root), where there is no package; the tests import it as the `backend` package. The fallback adds the script's own directory to `sys.path`, so an isolated launch (`python -I`) finds the siblings too (`tests/test_spawned_script.py`). |
-| `from kiro_crew... import ...` at module top (`backend/server.py:39-65`, `backend/preview_files.py:14-15`, `backend/request_state.py:23`) | One feature-detected host bridge, `backend/_host.py` | See [Host bridge](#host-bridge-private-kiro-crew-imports). |
+| `from kiro_crew... import ...` at module top (`backend/server.py:39-65`, `backend/preview_files.py:14-15`, `backend/request_state.py:23`) | One feature-detected host bridge, `backend/_host.py`, over public surfaces only | See [Host bridge](#host-bridge-public-kiro-crew-surfaces-only). |
 | `sel().log_api_access(..., source="builtin-app")` (`backend/http_api.py:90`) | `source="app"` | This copy is an installed app and says so, with the source the host's own app audit SDK writes. |
 | `/health` | Adds `hostGaps: []` | Names any host capability this process could not import, so an operator can see why something is refused. |
 | `handle = log.open("wb")` passed to the dev server and never closed (`backend/server.py:856`) | Opened in a `with` block around the spawn (`backend/server.py`, `_start_dev_proc`) | The child gets its own copy of the descriptor; the built-in kept one open file per dev server for the backend's lifetime. Found by this repository's tests, which run with warnings as errors. |
@@ -70,34 +70,68 @@ a change here.
 | `"license": "MIT"` (`app.json:8`) | `"license": "Apache-2.0"` | The built-in's code shipped under Kiro Crew's Apache-2.0 licence, which is this repository's `LICENSE`; the manifest now says the same. Adoption does not compare it. |
 | `"minKiroCrewVersion": "0.1.0"` (`app.json:17`) | `"0.12.0"` | The first Kiro Crew whose dashboard reads `l10n` and whose adoption can carry this record. The page uses only names every earlier App SDK exports. |
 
-## Host bridge: private Kiro Crew imports
+## Host bridge: public Kiro Crew surfaces only
 
 The backend runs under the gateway's own interpreter (it has no
-`requirements.txt`, so no app venv is made), so it imports the host's own
-security code instead of copying it, which would drift from the policy every
-other Kiro Crew surface enforces. None of these is a published App Kit surface
-for a spawned backend yet. Each import is feature-detected (`try` /
-`except Exception`), and a missing one never widens access.
-`tests/test_no_host_imports.py` pins the exact list and that each is guarded;
+`requirements.txt`, so no app venv is made), so it calls the host's own security
+code instead of copying it, which would drift from the policy every other Kiro
+Crew surface enforces. Since 0.10.2 every such call goes through one of two
+public surfaces: the App Kit proxy signature check and the public backend SDK
+(`kiro_crew.apps.backend_sdk`, App Kit level 7 and later). No private
+`kiro_crew` name is reached. Each import is feature-detected (`try` /
+`except Exception`), each SDK name is read only when the gateway's `SDK_LEVEL`
+is at least the level that published it, and a missing one never widens access.
+`tests/test_no_host_imports.py` pins the two imports and every SDK name with its
+level (and, against the real host, that each is public at that level);
 `tests/test_host_stand_ins.py` checks every stand-in refuses; the CI job
 `real-host` runs the whole backend suite against the real Kiro Crew at
-`af94fac51f` (which also reads `app.json`'s `agentTools` through the host's own
+`b2582547d9` (which also reads `app.json`'s `agentTools` through the host's own
 manifest reader and schema builder), and the `test` job against
-`tests/host_double.py`.
+`tests/host_double.py`. The highest level read is 18, so the adoption pin's
+`minAppSdkLevel` is 18.
 
-| Built-in import | Use | Without it |
-|---|---|---|
-| `kiro_crew.apps.proxy_auth.verify_proxy_request` | The gateway's signature on every proxied request | Every route but `/health` answers 401 (this one IS public: App Kit `api-reference.md`, "Proxy Authentication") |
-| `kiro_crew.security.{is_sensitive_path, path_contains_sensitive, DENIED_ROOT_PARTS}` | The shared credential fence, on every project root and served file | Every path is sensitive: no project registers and nothing is served |
-| `kiro_crew.hooks.{safe_read_file_bytes_nolink, FileTooLargeError}` | The link-safe, inode-pinned read behind the static preview and `package.json` | Every read is refused |
-| `kiro_crew.security.{redact_credentials, redact_exfiltration_urls}` | The redaction floor on comment and thread text, both ways | The text is withheld, never shown unredacted |
-| `kiro_crew.platform.context.redact_via_context` | The companion-aware redaction of a failed dev server's log tail | The tail is withheld |
-| `kiro_crew.security.iter_credential_matches` (the built-in's own import since Kiro Crew #31445), else the same scanner under its earlier private names `kiro_crew.security.redaction_patterns._credential_matches` (Kiro Crew 0.12.0) and `kiro_crew.security.redaction._credential_matches` | The static server's refusal to serve a text file carrying a key | Every text file reads as carrying one: nothing textual is served |
-| `kiro_crew.sel.sel` | The security event log | The audit line goes to this process's own log |
-| `kiro_crew.env.nvm_version_bin_dirs` | The nvm install layout, to find `npm` / `pnpm` / `yarn` | Only the fixed install directories are searched |
-| `kiro_crew.platform_compat.{find_port_listeners, address_covers_loopback, get_ppid, kill_process_tree, trusted_system_bin, is_link_or_junction, strip_extended_length_prefix, IS_POSIX, IS_MACOS, SIGTERM, SIGKILL, CREATE_NEW_PROCESS_GROUP}` | Listener enumeration, process-tree ownership and kill, the trusted `lsof` / `osascript`, link checks | No foreign server is adopted, no process is claimed as ours, no system tool is run; the dev server this backend started is still stopped through its own process group |
-| `kiro_crew.atomic_write.replace_with_retry` (the built-in's since Kiro Crew #29267) | The rename that publishes `config.json` and a request file, retried on Windows while a reader holds the destination | A plain `os.replace`, as before that change |
-| `kiro_crew.subprocess_utf8.UTF8_TEXT` | Text mode for child processes | Stated in `backend/_host.py` (three keyword arguments) |
+| Host name | Level | Use | Without it |
+|---|---|---|---|
+| `kiro_crew.apps.proxy_auth.verify_proxy_request` | (App Kit) | The gateway's signature on every proxied request | Every route but `/health` answers 401 (App Kit `api-reference.md`, "Proxy Authentication") |
+| `backend_sdk.is_sensitive_path`, `contains_sensitive_path` | 7 | The shared credential fence, on every project root and served file | Every path is sensitive: no project registers and nothing is served |
+| `backend_sdk.DENIED_ROOT_PARTS` | 17 | The credential dot-dirs the static server also refuses inside a project | The set at the commit this was ported from (the fence itself still refuses everything) |
+| `backend_sdk.read_bytes_nofollow`, `FileTooLargeError` | 7 | The link-safe, inode-pinned read behind the static preview and `package.json` | Every read is refused |
+| `backend_sdk.scrub_outbound` | 7 | The redaction pass on comment and thread text, both ways, and on a failed dev server's log tail, through the active (companion-aware) policy | The text is withheld, never shown unredacted |
+| `backend_sdk.iter_credential_matches` | 17 | The static server's refusal to serve a text file carrying a key | Every text file reads as carrying one: nothing textual is served |
+| `backend_sdk.audit_log` | 7 | The security event log, attributed to the app the gateway named | The audit line goes to this process's own log |
+| `backend_sdk.nvm_version_bin_dirs` | 18 | The nvm install layout, to find `npm` / `pnpm` / `yarn` | Only the fixed install directories are searched |
+| `backend_sdk.trusted_system_bin` | 18 | The trusted `lsof`, `netstat`, `taskkill` and `osascript` | No system tool is run: no listener is listed, no foreign server is adopted, and a stop ends the spawned child alone |
+| `backend_sdk.address_covers_loopback` | 18 | Whether a listener answers `127.0.0.1` | No listener is adopted |
+| `backend_sdk.is_link_or_junction` | 7 | Link checks in the static server's folder scan | The same check, stated locally |
+
+What used to come from the host's private platform helpers is now this app's own
+code in `backend/_host.py`, `backend/server.py` and `backend/dev_preview.py`,
+none of it a security decision of the host's (`tests/test_own_helpers.py`):
+
+- `IS_POSIX`, `IS_MACOS`, `SIGTERM`, `SIGKILL`, `CREATE_NEW_PROCESS_GROUP`,
+  `UTF8_TEXT` and the `\\?\` prefix fold: standard-library values.
+- `replace_file`: the rename that publishes `config.json` and a request file,
+  retried on Windows for about two seconds while a reader holds the destination
+  (what the host's `replace_with_retry` did since Kiro Crew #29267).
+- The listener table for the ports the dev server's own log names
+  (`server._tcp_listeners`): the trusted `lsof -iTCP:<port> -sTCP:LISTEN` on
+  POSIX and the trusted `netstat -ano` on Windows (locale-independent LISTEN
+  detection, both address families). It only nominates a holder:
+  `dev_preview.owned_listener` adopts one only when its pid is the spawned dev
+  server or inside its tree.
+- `get_ppid`: the parent pid (`/proc` on Linux, a Toolhelp snapshot on Windows,
+  "no parent known" elsewhere) for the Windows walk that proves a listener is
+  inside the spawned dev server's tree, bounded by `PROC_TREE_MAX_DEPTH` and
+  ended at the spawned pid. POSIX proves it through the child's own process
+  group instead.
+- `kill_own_tree`: the stop of the dev server this backend spawned. It takes the
+  `Popen`, never a pid from a listener table, a log or a request. On POSIX it
+  signals the child's own process group (started with `start_new_session`) only
+  while the child is unreaped, so no other process can hold that id; a group
+  that is not the child's own, or this process's group, is never signalled. On
+  Windows it runs the trusted `taskkill /T /F` on the child's pid only while the
+  child is running (this process's handle keeps the pid from being reused), and
+  without a trusted `taskkill` ends the child alone through that handle.
 
 ## Remaining gaps
 
@@ -106,21 +140,14 @@ kirodotdev/KiroCrew#36342 and gap 3 by kirodotdev/KiroCrew#33141, and gap 1 bloc
 deleting the wheel copy, not pinning this one (owner ruling on Kiro Crew #26967).
 Each open one needs a Kiro Crew change or an owner decision, not a change here.
 
-1. **A public backend seam for spawned app processes** (`backend/_host.py`; blocks
-   deleting the wheel copy, not the pin). The
-   names above are a Kiro Crew change away from a published module, for example
-   `kiro_crew.apps.sdk.backend` with the credential fence, a safe read, the
-   redaction floor, the event log and the process helpers. Until then a release
-   that moves one makes this app refuse that capability (closed, reported in
-   `/health`), not break open. The credential scanner is public now
-   (`kiro_crew.security.iter_credential_matches`); the private fallback is read
-   only on a Kiro Crew 0.12.0 host. Kiro Crew's `security/paths.py:225` comment
-   names this app as a reader. Under the owner ruling on Kiro Crew #26967 private
-   host names reached through feature-detected shims block deleting a wheel copy,
-   not pinning it; Kiro Crew's backend SDK (App Kit seam level 7,
-   `kiro_crew.apps.backend_sdk`) is where these names move before that deletion.
-   Every name above resolves on Kiro Crew `main` (the `real-host` job; `/health`
-   answers `hostGaps: []`).
+1. **A public backend seam for spawned app processes (closed in 0.10.2).** Every
+   host name now comes from Kiro Crew's public backend SDK (App Kit seam level 7,
+   `kiro_crew.apps.backend_sdk`) or the App Kit proxy check, and the process
+   helpers the SDK does not offer (a listener table, a parent pid, a process-tree
+   stop) are this app's own, scoped to the dev server it spawned: see
+   [Host bridge](#host-bridge-public-kiro-crew-surfaces-only). Nothing reached
+   blocks deleting the wheel copy any more. Every name resolves on Kiro Crew
+   `main` (the `real-host` job; `/health` answers `hostGaps: []`).
 2. **The chat grant (closed by kirodotdev/KiroCrew#36342).** Adoption's permission-parity
    check (E9, `apps/builtin_adoption_checks.py`, `permission_refusal`) holds back
    every entry the built-in's approved set does not hold, and a built-in approves
@@ -164,7 +191,8 @@ Each open one needs a Kiro Crew change or an owner decision, not a change here.
    A copy installed from a clone, not moved by adoption, is not first-party, so
    its agent is still not handed the tool; that is the App Kit rule for every
    installed app (`app-kit-platform.md` section 30.1). Core's
-   `data/mcp_tool_titles.json` row for the tool stays until the app leaves.
+   `data/mcp_tool_titles.json` row for the tool leaves with the wheel copy; the
+   chat then labels the call from the tool's own name.
 4. **Execution trust.** Closed by adoption: a built-in's spawned backend is
    admitted without a grant (`apps/backend.py`, `is_builtin_app`), and adoption
    writes the grant for this repository in the same transaction that moves the
@@ -184,11 +212,11 @@ Each open one needs a Kiro Crew change or an owner decision, not a change here.
    `ui/src/usePointerDrag.ts` are copies; `ui/src/timeAgo.ts` rebuilds the helper
    on the SDK's `fmtRelative`, and `ui/src/fmtList.ts` rebuilds `fmtList` on the
    SDK's `activeLocale`. Carried locally; it does not block the pin.
-7. **Styles.** The page keeps the built-in's Tailwind utility class strings. They
-   render because the dashboard's stylesheet still carries them while the
-   compiled built-in page ships with Kiro Crew. Removing that page from Kiro
-   Crew needs the host to keep those utilities (or the bundle to carry its own
-   CSS) first. It blocks the removal, not the pin.
+7. **Styles (closed by kirodotdev/KiroCrew#41900).** The page keeps the
+   built-in's Tailwind utility class strings. Kiro Crew's adopted-app class
+   safelist (`website/src/tailwind-adopted-app-classes.css`) lists every utility
+   this tree's `ui/src/` uses at each pinned commit, so the dashboard's
+   stylesheet keeps them once the compiled built-in page is gone.
 8. **Core still names this app.** Kiro Crew #28355 made core independent of the
    app's code: `test/test_core_design_tweak_decoupling.py` pins that no core
    module or script imports it, and that the only core strings naming it are the
@@ -206,8 +234,8 @@ Each open one needs a Kiro Crew change or an owner decision, not a change here.
    `test/test_windows_extended_prefix_containment.py`,
    `test/test_windows_replace_retry_sweep.py`,
    `test/test_denied_root_parts_shared.py`). They go, or are re-pointed at a
-   neutral fixture, when the built-in is removed. It blocks the removal, not the
-   pin.
+   neutral fixture, in the Kiro Crew change that pins 0.10.2 and removes the
+   built-in.
 9. **Not in the catalog.** `KiroCrewApps/catalog/official-registry.json` has no
    `design-tweak` row; one (`type: git`, this URL, the pinned commit) is needed
    before the built-in can be removed.
@@ -222,13 +250,13 @@ Each open one needs a Kiro Crew change or an owner decision, not a change here.
 ## Wheel fixes ported since the snapshot
 
 Every Kiro Crew commit that changed the wheel copy (the built-in's package, its
-dashboard page or its tests) between `4bb268b4e9` and `af94fac51f`:
+dashboard page or its tests) between `4bb268b4e9` and `b2582547d9`:
 
 | Kiro Crew | What changed there | Here |
 |---|---|---|
 | #28355 `5632b47b50` | Core made independent of the app; the website tests moved beside the page; the agent tool's data moved into the app | The test moves need nothing here. `designTweakBoundary.test.ts` tests the dashboard's own import boundary and has no counterpart (`ui/tests/hostBoundary.test.ts` is this repository's); its new `api.typedErrors.test.ts` is `ui/tests/api.typedErrors.test.ts`, without the case for the dashboard's tunnel-edge 429 relabel, which `ui/src/appApi.ts` does not carry |
 | #28602 `2b6d7b726f` | A wrong-typed `config.json` field or draft `comments` reads as its default | `backend/request_state.py`; `tests/test_config_coercion.py` |
-| #29267 `bcd9def964` | The state-file rename retries on Windows | `backend/request_state.py` through the host bridge (`replace_with_retry`) |
+| #29267 `bcd9def964` | The state-file rename retries on Windows | `backend/request_state.py`, through `_host.replace_file` since 0.10.2 (this app's own bounded retry) |
 | #29673 `bf07772aad` | The project-path and dev-server URL fields carry an accessible name | `ui/src/DesignTweakPage.tsx`, two strings in every `ui/i18n/` catalog; `ui/tests/DesignTweakInputNames.a11y.test.ts` |
 | #31871 `a47c2d4eff` | History and Dimensions expose `aria-expanded` | `ui/src/DesignTweakPage.tsx`; the History and Preview UI tests |
 | #31445 `7aaf1b10d7` | The static server's credential scan uses the public `iter_credential_matches`; an unused import goes | `backend/_host.py`, `backend/preview_files.py`, `backend/server.py` |
@@ -243,6 +271,10 @@ dashboard page or its tests) between `4bb268b4e9` and `af94fac51f`:
 | #34934 `73e4637261` | A folder URL's `sourceFile` names the entry HTML the static server serves for it | `backend/request_state.py`; `tests/test_backend_queue.py` |
 | #31863 `b0233ea0a6`, #36950 `1bef13ee6d` | The redaction tests use synthetic credentials (the host no longer treats AWS's documented example key as one), and a weak test asserts a real outcome | `tests/test_backend_queue.py`, `tests/test_devproc.py`, `tests/synthetic_credentials.py` (Kiro Crew's `testing.synthetic_credentials` values, rebuilt for the host-free run) |
 | #36342 `0efa908818` | The wheel copy declares `=/api/chat` and `/api/chat/slots` | `app.json`, `tests/fixtures/builtin-app.json` (gap 2) |
+| #37408 `028c39db49` | The host masks only a credential's value, a URL keeping its shape; the redaction tests say so | `tests/test_backend_queue.py`, `tests/host_double.py` (0.10.2) |
+| #40370 `c309b97c64` | The dev-server tests replace `Popen` on the backend's own `subprocess` binding, not the global one the host's resolver pool also spawns through | `tests/test_devproc.py` (0.10.2) |
+| #40914 `5673a8177d` | The Node lookup skips the drive-less `/...` directories on Windows | `backend/dev_preview.py`, `tests/test_windows_support.py` (this repository's #5) |
+| #44437 `52b9779dd1` | The preview listeners answer only a loopback `Host` | `backend/dev_preview.py`, `backend/preview_files.py`, `backend/server.py`, `tests/test_preview_host_guard.py` (this repository's #6) |
 
 ## UI
 
@@ -271,7 +303,7 @@ file).
 | `apps/builtins/design_tweak/tests/test_windows_support.py` | `tests/test_windows_support.py` | The host's `PortListener` and `address_covers_loopback` come from `tests/host_double.py` (the real ones in the `real-host` job). |
 | `apps/builtins/design_tweak/tests/test_agent_api_tool.py` | `tests/test_agent_tools.py` | The declaration (equal to the built-in's; validated by the host's own reader and schema builder in the `real-host` job) and the backend route, plus the whole path onto a stored thread. The gateway-admission and proxy-header cases test Kiro Crew's own forwarding route and stay with it (`test/test_app_agent_tools.py`). |
 | `test/test_design_tweak_config_coercion.py` | `tests/test_config_coercion.py` | Import `backend`. |
-| (none) | `tests/test_no_host_imports.py`, `tests/test_host_stand_ins.py`, `tests/test_spawned_script.py`, `tests/test_manifest_contract.py` | The pinned, guarded host imports; every stand-in refuses and `/health` names the gaps; the backend started the way the gateway starts it (and with `-I -S`); the manifest's parity with the built-in, the bundle's imports, an adoptable tree. |
+| (none) | `tests/test_no_host_imports.py`, `tests/test_host_stand_ins.py`, `tests/test_own_helpers.py`, `tests/test_spawned_script.py`, `tests/test_manifest_contract.py` | The pinned, guarded host imports and backend SDK names; every stand-in refuses and `/health` names the gaps; the app's own listener tables, parent pid, retried rename and own-tree stop; the backend started the way the gateway starts it (and with `-I -S`); the manifest's parity with the built-in, the bundle's imports, an adoptable tree. |
 | `website/src/test/DesignTweakApiCov80.test.ts`, `designTweakDelivery.test.ts`, `DesignTweakHistoryCov80.test.tsx`, `DesignTweakOverlayBridgeCov80.test.tsx`, `DesignTweakPreviewCov80.test.tsx`, `DesignTweakProjectRailCov80.test.tsx`, `DesignTweakRequestsCov80.test.tsx`, `designTweakSlotContract.test.ts`, `designTweakStaysInApp.test.ts`, `website/src/apps/design-tweak/DesignTweakPage.owners.test.tsx` | `ui/tests/`, the same names and cases | Run by vitest on jsdom with SDK stand-ins (`ui/tests/stubs/`) and a `PointerEvent` polyfill (`ui/tests/setup.ts`; the dashboard's suite runs on happy-dom). The navigation case mocks the SDK's `useNavigate` instead of the router's. The `api.get` / `api.post` cases use a path inside `permissions.api`. Test-only type annotations were added where the stricter `tsc` here asked. |
 | (none) | `ui/tests/i18n.test.ts`, `ui/tests/hostBoundary.test.ts` | Catalog coverage, placeholders and fallback; the declared grant, the scoped client's refusal, and the send wire's receipt reading. |
 
@@ -301,8 +333,11 @@ record moves onto this repository at the commit Kiro Crew pins, on the restart
 after the tree is fetched and verified; a record that cannot move (offline, a
 refused grant, or the operator's admission policy) keeps running the
 built-in copy, unchanged. The KiroCrewApps catalog gets a `git` row for this
-repository at that same commit in the same release. Removing the built-in from
-Kiro Crew is a later release, after gaps 1, 7 and 8 are closed.
+repository at that same commit in the same release. The Kiro Crew change that
+pins 0.10.2, with gaps 1 and 7 closed, also removes the built-in (gap 8); from
+then on a record that never adopted adopts at the next restart after STAGE
+fetches the pin, and the pin row carries the deleted copy's grants and
+`agentTools` block, so the host lists the progress tool as before.
 
 ## Release handoff: one commit for both pins
 
@@ -316,7 +351,8 @@ user's agent loses its progress tool), both on Kiro Crew `main`. Set
 `agentTools`, and the exact `=/api/chat` entry is documented as level 7, but it
 landed after the level-7 constant did, so a level-7 host cut before it (Kiro Crew
 0.13.0) reads `=/api/chat` as a literal no path equals and the page could not
-send. Level 8 is the first that always carries it.
+send. Level 8 is the first that always carries it. From 0.10.2 the pin is computed
+with `--min-sdk-level 18`, the highest backend SDK level the tree reads.
 
 1. Call this repository's `main` head, a full 40-hex SHA, `C`
    (`git rev-parse HEAD`).

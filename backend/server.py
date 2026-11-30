@@ -49,6 +49,7 @@ except ImportError:  # the spawned-script form
 # Every Kiro Crew name this backend uses comes through the host bridge, which
 # feature-detects each one and refuses when it is missing (``backend/_host.py``).
 CREATE_NEW_PROCESS_GROUP = _host.CREATE_NEW_PROCESS_GROUP
+CREATE_NO_WINDOW = _host.CREATE_NO_WINDOW
 DENIED_ROOT_PARTS = _host.DENIED_ROOT_PARTS
 FileTooLargeError = _host.FileTooLargeError
 HOST_GAPS = _host.HOST_GAPS
@@ -58,19 +59,16 @@ SIGKILL = _host.SIGKILL
 SIGTERM = _host.SIGTERM
 UTF8_TEXT = _host.UTF8_TEXT
 address_covers_loopback = _host.address_covers_loopback
-find_port_listeners = _host.find_port_listeners
+audit_event = _host.audit_event
 get_ppid = _host.get_ppid
 is_link_or_junction = _host.is_link_or_junction
 iter_credential_matches = _host.iter_credential_matches
 is_sensitive_path = _host.is_sensitive_path
-kill_process_tree = _host.kill_process_tree
+kill_own_tree = _host.kill_own_tree
 nvm_version_bin_dirs = _host.nvm_version_bin_dirs
 path_contains_sensitive = _host.path_contains_sensitive
-redact_credentials = _host.redact_credentials
-redact_exfiltration_urls = _host.redact_exfiltration_urls
-redact_via_context = _host.redact_via_context
 safe_read_file_bytes_nolink = _host.safe_read_file_bytes_nolink
-sel = _host.sel
+scrub_text = _host.scrub_text
 trusted_system_bin = _host.trusted_system_bin
 verify_proxy_request = _host.verify_proxy_request
 
@@ -85,18 +83,18 @@ _RUNTIME_COMPAT_IMPORTS = (
     SIGTERM,
     _html,
     address_covers_loopback,
+    audit_event,
     cast,
     get_ppid,
     http.client,
     is_link_or_junction,
     is_sensitive_path,
     iter_credential_matches,
-    kill_process_tree,
+    kill_own_tree,
     parse_qs,
     path_contains_sensitive,
     safe_read_file_bytes_nolink,
     selectors,
-    sel,
     shutil,
     socket,
     tempfile,
@@ -292,6 +290,7 @@ _LOG_URL_RE = dev_preview.LOG_URL_RE
 # of ``$`` for the regex-anchor contract without changing a match.
 _HEADER_NAME_RE = re.compile(r"^[!#\$%&'*+.^_`|~0-9A-Za-z-]+\Z")
 _LSOF_TIMEOUT = 4
+_NETSTAT_TIMEOUT = 10
 _PROBE_TIMEOUT = 1.5
 _START_TIMEOUT = 45
 _DEV_LOG_TAIL_CHARS = 800
@@ -409,18 +408,16 @@ def _is_draft(req: dict) -> bool:
 
 
 def _redact_text(value: object) -> str:
-    """Apply the redaction floor to one string, URLs before credentials.
+    """Apply the host's redaction pass to one string.
 
-    The order is load-bearing: `redact_exfiltration_urls` keys off the URL's
-    host, so a credential-first pass would rewrite a token inside a URL to
-    `[REDACTED: credential]` and leave the exfiltration host itself standing.
-    That is why both edges route through this one function rather than inlining
-    the pair — a second copy of the order is how the two edges drift.
+    `scrub_text` is the gateway's own outbound pass (`ctx.scrub`'s): each
+    credential value is masked where it stands, a URL keeping every other
+    character, through the active policy. Both edges route through this one
+    function rather than calling the pass themselves, so the two edges cannot
+    drift apart.
     """
 
-    text, _ = redact_exfiltration_urls(str(value or ""))
-    text, _ = redact_credentials(text)
-    return text
+    return scrub_text(str(value or ""))
 
 
 def _redact_incoming_thread_text(value: object) -> str:
@@ -620,18 +617,46 @@ def _lsof_fields(args: list[str]) -> list[dict]:
     return out
 
 
-def _tcp_listeners(port: int) -> list[Any]:
-    """Enumerate LISTEN sockets on one TCP port through the shared primitive.
+def _netstat_lines() -> list[str]:
+    """Run the trusted Windows ``netstat -ano`` and return its lines, or ``[]``.
 
-    Kept in the composition root because it is an audited process sink like
-    ``_lsof_fields``: ``platform_compat.find_port_listeners`` shells out to the
-    platform's own tool (``lsof`` on POSIX, in-box ``netstat`` on Windows) and
-    already owns the hard parts — the OEM console codepage, locale-independent
-    LISTEN detection, and telling a v4 wildcard bind from a v6-only one.  This
-    app must not grow a second copy of that parse.
+    No ``-p tcp``: on Windows that flag keeps IPv4 rows only and drops a dual-stack
+    ``[::]`` listener. ``netstat`` writes the console's OEM codepage when piped,
+    so it is decoded as ``oem`` with replacement; any failure reads as no rows.
     """
 
-    return find_port_listeners(port)
+    netstat = trusted_system_bin("netstat")
+    if not netstat:
+        return []
+    try:
+        result = subprocess.run(
+            [netstat, "-ano"],
+            capture_output=True,
+            timeout=_NETSTAT_TIMEOUT,
+            encoding="oem",
+            errors="replace",
+            creationflags=CREATE_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError, LookupError):
+        return []
+    if result.returncode != 0:
+        return []
+    return result.stdout.splitlines()
+
+
+def _tcp_listeners(port: int) -> list[Any]:
+    """Enumerate LISTEN sockets on one TCP port, for the dev server's own log ports.
+
+    Kept in the composition root beside ``_lsof_fields`` because both are audited
+    process sinks: the trusted ``lsof`` on POSIX, the trusted ``netstat`` on
+    Windows, each resolved from the fixed system directories and never ``PATH``.
+    The answer only NOMINATES a holder; ``dev_preview.owned_listener`` adopts one
+    only when its pid is the spawned dev server or inside its process tree.
+    """
+
+    if IS_POSIX:
+        return dev_preview.lsof_port_listeners(runtime, port)
+    return dev_preview.netstat_port_listeners(runtime, port)
 
 
 def _loopback_listeners() -> dict[int, int]:
@@ -723,7 +748,7 @@ def _read_dev_log_tail(log: Path) -> str:
     """Return the bounded, redacted diagnostic tail of a failed dev-server launch.
 
     Read at most ``_DEV_LOG_READ_WINDOW`` bytes from the END of the log into one
-    buffer, redact that whole buffer in a single ``redact_via_context`` pass so a
+    buffer, redact that whole buffer in a single ``scrub_text`` pass so a
     loaded companion's credential policy applies, then keep the last
     ``_DEV_LOG_TAIL_CHARS`` characters. The window bounds memory while
     staying far wider than the retained tail.
@@ -756,7 +781,7 @@ def _read_dev_log_tail(log: Path) -> str:
         return ""
     if start > 0:
         window = _drop_truncated_window_head(window)
-    return redact_via_context(window)[-_DEV_LOG_TAIL_CHARS:]
+    return scrub_text(window)[-_DEV_LOG_TAIL_CHARS:]
 
 
 def _drop_truncated_window_head(window: str) -> str:

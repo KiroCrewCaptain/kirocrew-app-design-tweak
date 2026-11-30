@@ -19,6 +19,7 @@ import pytest  # noqa: F401 (collection marker)
 
 from backend import server
 from backend._host import IS_POSIX
+from tests import host_double
 
 # `os.getpgid` does not exist on Windows, so `patch("os.getpgid")` raises
 # AttributeError there rather than exercising anything. The production code
@@ -60,6 +61,27 @@ class FakePopen:
         if self.returncode is None:
             self.returncode = 0
         return self.returncode
+
+
+class _SubprocessWithPopen:
+    """The ``subprocess`` module as ``server`` sees it, with only ``Popen`` replaced."""
+
+    def __init__(self, popen: Any) -> None:
+        self.Popen = popen
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(subprocess, name)
+
+
+def _patch_server_popen(monkeypatch: pytest.MonkeyPatch, popen: Any) -> None:
+    """Replace ``Popen`` for ``server`` alone, through its own ``subprocess`` binding.
+
+    The global ``subprocess.Popen`` is shared by every thread in the process,
+    including the real host's sensitive-path resolver pool, whose reaper spawns
+    its children through that name; a fake there reaches the reaper instead of
+    only ``_start_dev_proc``.
+    """
+    monkeypatch.setattr(server, "subprocess", _SubprocessWithPopen(popen))
 
 
 def _make_pkg_json(root: Path, scripts: dict | None = None) -> None:
@@ -442,8 +464,8 @@ class TestStartDevProc:
         monkeypatch.setattr(server, "_resolve_bin", lambda n: Path("/usr/bin/npm"))
 
         fake = FakePopen(pid=200, returncode=1)
-        monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: fake)
-        monkeypatch.setattr(server, "kill_process_tree", lambda *a, **kw: True)
+        _patch_server_popen(monkeypatch, lambda *a, **kw: fake)
+        monkeypatch.setattr(server, "kill_own_tree", lambda *a, **kw: True)
         monkeypatch.setattr(server, "DATA_DIR", tmp_path)
 
         result = server._start_dev_proc("proj5", tmp_path)
@@ -466,7 +488,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-tail", tmp_path)
 
@@ -497,7 +519,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-secret", tmp_path)
 
@@ -535,7 +557,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-pem", tmp_path)
 
@@ -583,7 +605,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-seam", tmp_path)
 
@@ -623,7 +645,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-cap", tmp_path)
 
@@ -675,7 +697,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-orphan", tmp_path)
 
@@ -732,7 +754,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-orphan-2", tmp_path)
 
@@ -793,7 +815,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-orphan-noend", tmp_path)
 
@@ -814,9 +836,10 @@ class TestStartDevProc:
     ):
         """A companion-only credential in the tail is scrubbed via the context.
 
-        The returned tail routes through ``redact_via_context``, so a loaded
-        companion's ``CredentialPolicy`` — extra patterns the baseline floor
-        does not carry — applies. A companion-defined token that the baseline
+        The returned tail routes through ``scrub_text`` (the host's outbound
+        pass, which ends in the context's redactor), so a loaded companion's
+        ``CredentialPolicy`` — extra patterns the baseline floor does not
+        carry — applies. A companion-defined token that the baseline
         ``security.redact`` leaves untouched must not survive into the tail.
         This pins the egress on the context-aware redactor rather than the
         companion-blind baseline: were the read to call the baseline directly,
@@ -835,9 +858,9 @@ class TestStartDevProc:
             # Model a composed companion: apply the companion-only pattern first,
             # then fall through to the baseline floor for everything else.
             scrubbed = text.replace(companion_secret, "[REDACTED: credential]")
-            return server._redact_text(scrubbed)
+            return host_double.scrub_text(scrubbed)
 
-        monkeypatch.setattr(server, "redact_via_context", fake_context_redact)
+        monkeypatch.setattr(server, "scrub_text", fake_context_redact)
 
         payload = (
             "dev server booting\n"
@@ -852,7 +875,7 @@ class TestStartDevProc:
             handle.flush()
             return fake
 
-        monkeypatch.setattr(subprocess, "Popen", fake_popen)
+        _patch_server_popen(monkeypatch, fake_popen)
 
         result = server._start_dev_proc("proj-companion", tmp_path)
 
@@ -871,8 +894,8 @@ class TestStartDevProc:
         (tmp_path / "node_modules").mkdir()
         monkeypatch.setattr(server, "_resolve_bin", lambda n: Path("/usr/bin/npm"))
         monkeypatch.setattr(server, "DATA_DIR", tmp_path)
-        monkeypatch.setattr(
-            subprocess, "Popen",
+        _patch_server_popen(
+            monkeypatch,
             lambda *a, **kw: (_ for _ in ()).throw(OSError("ENOENT")),
         )
         result = server._start_dev_proc("proj6", tmp_path)
@@ -887,8 +910,8 @@ class TestStartDevProc:
         monkeypatch.setattr(server, "DATA_DIR", tmp_path)
 
         fake = FakePopen(pid=300, returncode=None)
-        monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: fake)
-        monkeypatch.setattr(server, "kill_process_tree", lambda *a, **kw: True)
+        _patch_server_popen(monkeypatch, lambda *a, **kw: fake)
+        monkeypatch.setattr(server, "kill_own_tree", lambda *a, **kw: True)
         # First call: nothing; second call: found
         calls = [0]
 
@@ -943,8 +966,8 @@ class TestStopDevProc:
         }
         signals_sent = []
         monkeypatch.setattr(
-            server, "kill_process_tree",
-            lambda pid, sig: signals_sent.append((pid, sig)) or True,
+            server, "kill_own_tree",
+            lambda proc, pgid, sig: signals_sent.append((proc.pid, sig)) or True,
         )
         server._stop_dev_proc("p1")
         assert (500, server.SIGTERM) in signals_sent
@@ -961,8 +984,8 @@ class TestStopDevProc:
         }
         signals_sent = []
         monkeypatch.setattr(
-            server, "kill_process_tree",
-            lambda pid, sig: signals_sent.append((pid, sig)) or True,
+            server, "kill_own_tree",
+            lambda proc, pgid, sig: signals_sent.append((proc.pid, sig)) or True,
         )
         server._stop_dev_proc("p2")
         assert (501, server.SIGTERM) in signals_sent
@@ -977,8 +1000,8 @@ class TestStopDevProc:
         }
         killed = []
         monkeypatch.setattr(
-            server, "kill_process_tree",
-            lambda pid, sig: killed.append(pid) or True,
+            server, "kill_own_tree",
+            lambda proc, pgid, sig: killed.append(proc) or True,
         )
         result = server._stop_dev_proc("p3")
         assert result is True
@@ -996,7 +1019,7 @@ class TestStopDevProc:
             "proc": fake, "pgid": None, "url": "", "proxy": None,
             "proxyUrl": "", "proxyFor": "",
         }
-        monkeypatch.setattr(server, "kill_process_tree", lambda *a, **kw: True)
+        monkeypatch.setattr(server, "kill_own_tree", lambda *a, **kw: True)
         server._stop_dev_proc("p4")
         assert "p4" not in server._DEV_PROCS
 

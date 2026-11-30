@@ -496,11 +496,10 @@ class TestProxyAuthDenialIsAudited:
     def test_unsigned_request_logs_denial_then_401s(self, monkeypatch):
         calls: list[dict[str, Any]] = []
 
-        class _Sel:
-            def log_api_access(self, **kw):
-                calls.append(kw)
+        def _audit(operation, outcome, *, resources=""):
+            calls.append({"operation": operation, "outcome": outcome, "resources": resources})
 
-        monkeypatch.setattr(server, "sel", lambda: _Sel())
+        monkeypatch.setattr(server, "audit_event", _audit)
         monkeypatch.setattr(server, "verify_proxy_request", lambda *a, **k: False)
 
         class _H(server.Handler):
@@ -531,11 +530,10 @@ class TestProxyAuthDenialIsAudited:
         """The gateway's own unsigned liveness probe must not spam the trail."""
         calls: list[dict[str, Any]] = []
 
-        class _Sel:
-            def log_api_access(self, **kw):
-                calls.append(kw)
+        def _audit(operation, outcome, *, resources=""):
+            calls.append({"operation": operation, "outcome": outcome, "resources": resources})
 
-        monkeypatch.setattr(server, "sel", lambda: _Sel())
+        monkeypatch.setattr(server, "audit_event", _audit)
         monkeypatch.setattr(server, "verify_proxy_request", lambda *a, **k: False)
 
         for route in ("/health", "/api/health", "/api", "/"):

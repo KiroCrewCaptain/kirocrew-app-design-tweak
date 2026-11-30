@@ -2,16 +2,16 @@
 
 ``server`` is the Design Tweak composition root and security-policy owner.
 Every mutable collaborator is resolved through ``runtime`` at call time.  This
-module never spawns a process or invokes ``lsof`` itself: those audited process
-sinks remain in ``server._start_dev_proc``, ``server._lsof_fields``, and
-``server._tcp_listeners``.
+module never spawns a process or invokes ``lsof`` or ``netstat`` itself: those
+audited process sinks remain in ``server._start_dev_proc``,
+``server._lsof_fields``, and ``server._netstat_lines``.
 """
 
 from __future__ import annotations
 
 import re
 from http.server import BaseHTTPRequestHandler
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, NamedTuple, cast
 
 # Where Node toolchains actually live. The gateway spawns this backend with a
 # minimal PATH — typically /usr/bin:/bin:/usr/sbin:/sbin — so `npm` is NOT
@@ -336,6 +336,72 @@ def dev_log_ports(runtime: Any, log_path: str) -> list[int]:
     return ports
 
 
+class PortListener(NamedTuple):
+    """One LISTEN socket on a TCP port: the owning pid and its bound host part.
+
+    ``address`` has the brackets stripped (``"127.0.0.1"``, ``"0.0.0.0"``,
+    ``"::"``, ``"::1"`` or lsof's family-agnostic wildcard ``"*"``); ``family`` is
+    ``"4"``, ``"6"`` or ``""`` when the source did not say.
+    """
+
+    pid: int
+    address: str
+    family: str = ""
+
+
+def lsof_port_listeners(runtime: Any, port: int) -> list[PortListener]:
+    """LISTEN sockets on *port* from the trusted ``lsof``, or ``[]`` on any failure."""
+
+    if type(port) is not int or not 1 <= port <= 65535:
+        return []
+    suffix = f":{port}"
+    found: list[PortListener] = []
+    for record in runtime._lsof_fields(["-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpn"]):
+        name = record["name"]
+        if not name.endswith(suffix):
+            continue
+        try:
+            pid = int(record["pid"])
+        except ValueError:
+            continue
+        entry = PortListener(pid, name[: -len(suffix)].strip("[]"))
+        if entry not in found:
+            found.append(entry)
+    return found
+
+
+def netstat_port_listeners(runtime: Any, port: int) -> list[PortListener]:
+    """LISTEN sockets on *port* from the trusted Windows ``netstat -ano``.
+
+    A row is ``proto local foreign state pid``. LISTEN is read from the foreign
+    address (``0.0.0.0:0`` or ``[::]:0``) as well as the English state word,
+    because ``netstat`` localizes the state column. A bracketed local address is
+    IPv6; the proto column says ``TCP`` for both families.
+    """
+
+    if type(port) is not int or not 1 <= port <= 65535:
+        return []
+    suffix = f":{port}"
+    found: list[PortListener] = []
+    for line in runtime._netstat_lines():
+        parts = line.split()
+        if len(parts) < 5 or not parts[0].upper().startswith("TCP"):
+            continue
+        if parts[2] not in ("0.0.0.0:0", "[::]:0") and parts[3].upper() != "LISTENING":
+            continue
+        local = parts[1]
+        if not local.endswith(suffix) or not parts[-1].isdigit():
+            continue
+        entry = PortListener(
+            int(parts[-1]),
+            local[: -len(suffix)].strip("[]"),
+            "6" if local.startswith("[") else "4",
+        )
+        if entry not in found:
+            found.append(entry)
+    return found
+
+
 def owned_listener(
     runtime: Any,
     log_path: str,
@@ -385,12 +451,15 @@ def stop_dev_proc(runtime: Any, project_id: str) -> bool:
     process = record.get("proc")
     if process is None:
         return True
+    # Only the process this backend spawned, and its own tree, is ever stopped:
+    # the record holds the Popen, never a pid read from a listener or a request.
+    pgid = record.get("pgid")
     try:
-        runtime.kill_process_tree(process.pid, runtime.SIGTERM)
+        runtime.kill_own_tree(process, pgid, runtime.SIGTERM)
         try:
             process.wait(timeout=runtime._STOP_GRACE)
         except Exception:  # noqa: BLE001
-            runtime.kill_process_tree(process.pid, runtime.SIGKILL)
+            runtime.kill_own_tree(process, pgid, runtime.SIGKILL)
     except (ProcessLookupError, PermissionError, ValueError, OSError):
         pass
     return True
@@ -850,6 +919,7 @@ __all__ = [
     "NODE_BIN_DIRS",
     "PROC_TREE_MAX_DEPTH",
     "DevProxyHandlerBase",
+    "PortListener",
     "auto_dev_server",
     "child_env",
     "classify_project",
@@ -860,6 +930,8 @@ __all__ = [
     "front_with_proxy",
     "in_proc_tree",
     "loopback_listeners",
+    "lsof_port_listeners",
+    "netstat_port_listeners",
     "node_bin_dirs",
     "pkg_scripts",
     "resolve_bin",
