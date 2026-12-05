@@ -99,6 +99,14 @@ function slotKeyFor(path: string): string { return `${APP_SLOT_PREFIX}-${project
 /** Poll cadence for the three list endpoints — unchanged from the old interval. */
 const POLL_MS = 5000
 
+/** `ids` without `id`; `ids` itself when it lacks `id`, so React skips a render. */
+function withoutId(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!ids.has(id)) return ids
+  const next = new Set(ids)
+  next.delete(id)
+  return next
+}
+
 /**
  * Query keys. All three lists sit under one `['design-tweak']` prefix so a
  * mutation can invalidate the whole set in a single call.
@@ -590,7 +598,15 @@ export function useDesignTweakPageState() {
       // Build the prompt from the SEALED snapshot, not from the `req` we were
       // rendered with — that one may be a render behind, and anything it missed
       // is exactly what would otherwise be stranded.
-      await deliverSealed(sealed.request || req, req)
+      const dispatched = await deliverSealed(sealed.request || req, req)
+      // A poll that lands while this send is in flight can mark the request
+      // missing, and `verifyDelivery` does not re-run while its ack is pending or
+      // lost. So a CONFIRMED dispatch retires the retry control here, as
+      // `resendRequest` does; otherwise a click sends the same edits again.
+      if (dispatched) {
+        confirmedAt.current.set(req.id, ++dispatchSeq.current)
+        setMissingIds((prev) => withoutId(prev, req.id))
+      }
       refresh()
     } catch (err) {
       setStatus(i18nT('common.send_failed_with_error', { error: errMsg(err) }))
@@ -606,6 +622,12 @@ export function useDesignTweakPageState() {
   // offering a send for that applies every edit twice. An empty set is the safe
   // default, so a check that has not run yet — or could not run — shows nothing.
   const [missingIds, setMissingIds] = useState<ReadonlySet<string>>(() => new Set())
+
+  // When each request's dispatch was last CONFIRMED, as a count of confirmed
+  // dispatches. A check that began before that read a transcript which may not
+  // hold the batch yet, so its "missing" for that request is stale.
+  const dispatchSeq = useRef(0)
+  const confirmedAt = useRef(new Map<string, number>())
 
   // Settle every sealed-but-unconfirmed request against the SESSION, silently.
   //
@@ -628,6 +650,7 @@ export function useDesignTweakPageState() {
   const verifyDelivery = useCallback(async (reqs: Request[]) => {
     const pending = reqs.filter((r) => r.state !== 'draft' && needsDeliveryRetry(r))
     if (!pending.length) return
+    const startedAt = dispatchSeq.current
     const proj = projects.find((p) => p.id === previewId)
 
     // Group by the root each request was actually dispatched under.
@@ -661,7 +684,7 @@ export function useDesignTweakPageState() {
         }
       }
     }
-    setMissingIds(new Set(missing))
+    setMissingIds(new Set(missing.filter((id) => (confirmedAt.current.get(id) ?? 0) <= startedAt)))
     if (healed) refresh()
   }, [projects, previewId, refresh])
 
@@ -680,12 +703,8 @@ export function useDesignTweakPageState() {
       // edits again. If the batch is somehow still absent, that re-verify puts it
       // back from ground truth.
       if (dispatched) {
-        setMissingIds((prev) => {
-          if (!prev.has(req.id)) return prev
-          const next = new Set(prev)
-          next.delete(req.id)
-          return next
-        })
+        confirmedAt.current.set(req.id, ++dispatchSeq.current)
+        setMissingIds((prev) => withoutId(prev, req.id))
       }
       refresh()
     } catch (err) {
