@@ -151,6 +151,15 @@
   var PENDING_OUT = [];
   var PENDING_MAX = 20;
 
+  // The Enter that commits an IME candidate belongs to the IME, not to "send".
+  // Chromium flags it `isComposing`; WebKit fires it after `compositionend` with
+  // keyCode 229. The panel's IME guard reads these two signals too.
+  // shortcut: the panel also latches for 50 ms after `compositionend`; add a
+  // latch here if a browser is found that commits with neither signal set.
+  function isImeKey(e) {
+    return e.isComposing || e.keyCode === 229;
+  }
+
   function isHostWindow(src) {
     try { return src === window.parent; } catch (_) { return false; }
   }
@@ -303,7 +312,7 @@
     row.appendChild(send);
 
     ta.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(el, ta.value); }
+      if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) { e.preventDefault(); submit(el, ta.value); }
     });
 
     input.appendChild(summary);
@@ -784,7 +793,7 @@
       }
     });
     ta.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send.click(); }
+      if (e.key === "Enter" && !e.shiftKey && !isImeKey(e)) { e.preventDefault(); send.click(); }
     });
     row.appendChild(send);
     popover.appendChild(ta);
