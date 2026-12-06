@@ -26,6 +26,7 @@ import { t as i18nT } from './i18n'
 import { fmtList } from './fmtList'
 import { timeAgo as relativeTime } from './timeAgo'
 import { deleteRequest } from './api'
+import { needsDeliveryRetry } from './delivery'
 import type { Request, Comment, ThreadEntry } from './types'
 import { errMsg, useDesignTweakPageState } from './useDesignTweakPageState'
 
@@ -629,7 +630,7 @@ export default function DesignTweak() {
                     onToggle={toggleReq}
                     onSend={sendRequest}
                     onResend={resendRequest}
-                    sendMissing={missingIds.has(req.id)}
+                    sendMissing={missingIds.has(req.id) && needsDeliveryRetry(req)}
                     sending={sendingId === req.id}
                     onFocusComment={focusComment}
                     onDeleteComment={deleteComment}

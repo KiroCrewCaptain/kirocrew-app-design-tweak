@@ -2525,6 +2525,35 @@ async function sendChatMessage(message, slot) {
 function chatRoute(slotKey) {
 	return slotKey ? "/chat?" + new URLSearchParams({ sid: slotKey }).toString() : "/chat";
 }
+// src/delivery.ts
+/** Does this request still need something done to complete delivery? */
+function needsDeliveryRetry(req) {
+	return !req.deliveredAt;
+}
+/**
+* Is this request's batch present in the session — delivered or merely queued?
+*
+* The queue half is load-bearing: seconds after a send the prompt is accepted
+* but not yet turned into a message, so a transcript-only check would read
+* "absent" and offer a resend that duplicates it.
+*
+* A miss is only decisive within the window the host returns (the recent
+* transcript, not all history). `deliveryVerdict` is what encodes that limit;
+* this function answers the narrower question.
+*/
+function transcriptHasRequest(t, requestId) {
+	if (!t || !requestId) return false;
+	const hit = (s) => typeof s === "string" && s.includes(requestId);
+	const messages = Array.isArray(t.messages) ? t.messages : [];
+	const queue = Array.isArray(t.queue) ? t.queue : [];
+	return messages.some((m) => hit(m?.content)) || queue.some((q) => hit(q?.content));
+}
+function deliveryVerdict(req, t) {
+	if (req.deliveredAt) return "delivered";
+	if (!t) return "unknown";
+	if (transcriptHasRequest(t, req.id)) return "delivered";
+	return t.hasMore ? "unknown" : "missing";
+}
 // src/usePointerDrag.ts
 /**
 * Attach the returned handlers to a drag handle:
@@ -2655,35 +2684,6 @@ var REQUEST_PROMPT = (req, comments, payloadPath) => {
 	const payload = payloadPath ? `The full payload is at ${payloadPath} — its \`comments\` array carries each comment's \`cid\`, \`sourceFile\`, and \`selection\`, so edit those files directly without searching.\n` : "";
 	return `Apply Design Tweak request #${req.number} — ${comments.length} comment${comments.length > 1 ? "s" : ""} (request id ${req.id}).\n\n${list}\n\n` + payload + `Work the comments one at a time. For EACH comment, POST progress to ${threadEndpoint(req.id, "<cid>")} with {"role":"agent","text":"…"}, and when that comment is finished POST {"role":"agent","text":"done — <what changed>","status":"done"}. Report per comment, not once for the batch — each comment has its own progress bubble.\nA comment marked as a follow-up refers to an earlier comment's cid; read that comment's thread in the same file (or in ../handled/) for context before editing.`;
 };
-// src/delivery.ts
-/** Does this request still need something done to complete delivery? */
-function needsDeliveryRetry(req) {
-	return !req.deliveredAt;
-}
-/**
-* Is this request's batch present in the session — delivered or merely queued?
-*
-* The queue half is load-bearing: seconds after a send the prompt is accepted
-* but not yet turned into a message, so a transcript-only check would read
-* "absent" and offer a resend that duplicates it.
-*
-* A miss is only decisive within the window the host returns (the recent
-* transcript, not all history). `deliveryVerdict` is what encodes that limit;
-* this function answers the narrower question.
-*/
-function transcriptHasRequest(t, requestId) {
-	if (!t || !requestId) return false;
-	const hit = (s) => typeof s === "string" && s.includes(requestId);
-	const messages = Array.isArray(t.messages) ? t.messages : [];
-	const queue = Array.isArray(t.queue) ? t.queue : [];
-	return messages.some((m) => hit(m?.content)) || queue.some((q) => hit(q?.content));
-}
-function deliveryVerdict(req, t) {
-	if (req.deliveredAt) return "delivered";
-	if (!t) return "unknown";
-	if (transcriptHasRequest(t, req.id)) return "delivered";
-	return t.hasMore ? "unknown" : "missing";
-}
 // src/useDesignTweakPageState.ts
 var APP_SLOT_PREFIX = "design-tweak";
 var FALLBACK_APP_LABEL = "app";
@@ -2733,6 +2733,13 @@ function slotKeyFor(path) {
 }
 /** Poll cadence for the three list endpoints — unchanged from the old interval. */
 var POLL_MS = 5e3;
+/** `ids` without `id`; `ids` itself when it lacks `id`, so React skips a render. */
+function withoutId(ids, id) {
+	if (!ids.has(id)) return ids;
+	const next = new Set(ids);
+	next.delete(id);
+	return next;
+}
 /**
 * Query keys. All three lists sit under one `['design-tweak']` prefix so a
 * mutation can invalidate the whole set in a single call.
@@ -3085,7 +3092,10 @@ function useDesignTweakPageState() {
 				refresh();
 				return;
 			}
-			await deliverSealed(sealed.request || req, req);
+			if (await deliverSealed(sealed.request || req, req)) {
+				confirmedAt.current.set(req.id, ++dispatchSeq.current);
+				setMissingIds((prev) => withoutId(prev, req.id));
+			}
 			refresh();
 		} catch (err) {
 			setStatus(t("common.send_failed_with_error", { error: errMsg(err) }));
@@ -3094,9 +3104,12 @@ function useDesignTweakPageState() {
 		}
 	}, [refresh, deliverSealed]);
 	const [missingIds, setMissingIds] = useState(() => /* @__PURE__ */ new Set());
+	const dispatchSeq = useRef(0);
+	const confirmedAt = useRef(/* @__PURE__ */ new Map());
 	const verifyDelivery = useCallback(async (reqs) => {
 		const pending = reqs.filter((r) => r.state !== "draft" && needsDeliveryRetry(r));
 		if (!pending.length) return;
+		const startedAt = dispatchSeq.current;
 		const proj = projects.find((p) => p.id === previewId);
 		const byRoot = /* @__PURE__ */ new Map();
 		for (const r of pending) {
@@ -3121,7 +3134,7 @@ function useDesignTweakPageState() {
 				} else if (verdict === "missing") missing.push(r.id);
 			}
 		}
-		setMissingIds(new Set(missing));
+		setMissingIds(new Set(missing.filter((id) => (confirmedAt.current.get(id) ?? 0) <= startedAt)));
 		if (healed) refresh();
 	}, [
 		projects,
@@ -3131,12 +3144,10 @@ function useDesignTweakPageState() {
 	const resendRequest = useCallback(async (req) => {
 		setSendingId(req.id);
 		try {
-			if (await deliverSealed(req, req)) setMissingIds((prev) => {
-				if (!prev.has(req.id)) return prev;
-				const next = new Set(prev);
-				next.delete(req.id);
-				return next;
-			});
+			if (await deliverSealed(req, req)) {
+				confirmedAt.current.set(req.id, ++dispatchSeq.current);
+				setMissingIds((prev) => withoutId(prev, req.id));
+			}
 			refresh();
 		} catch (err) {
 			setStatus(t("common.send_failed_with_error", { error: errMsg(err) }));
@@ -4089,7 +4100,7 @@ function DesignTweak() {
 								onToggle: toggleReq,
 								onSend: sendRequest,
 								onResend: resendRequest,
-								sendMissing: missingIds.has(req.id),
+								sendMissing: missingIds.has(req.id) && needsDeliveryRetry(req),
 								sending: sendingId === req.id,
 								onFocusComment: focusComment,
 								onDeleteComment: deleteComment,
