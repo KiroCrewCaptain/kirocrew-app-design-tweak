@@ -15,6 +15,7 @@ import os
 import re
 import selectors
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
@@ -1067,6 +1068,10 @@ def main() -> int:
     QUEUE_DIR.mkdir(parents=True, exist_ok=True)
     HANDLED_DIR.mkdir(parents=True, exist_ok=True)
     server = _Server(("127.0.0.1", PORT), Handler)
+    # The gateway stops a backend with SIGTERM. Python's default action for it
+    # ends the process without running ``atexit``, which would leave every owned
+    # dev server (each leads its own session) running with its port held.
+    signal.signal(SIGTERM, lambda _signum, _frame: _sys.exit(0))
     print(f"[{APP_NAME}] listening on http://127.0.0.1:{PORT}  data={DATA_DIR}")
     try:
         server.serve_forever()
