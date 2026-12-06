@@ -886,7 +886,15 @@
     stopLiveTracking();
     var tick = function () {
       if (!state.selected) return;
-      if (!state.selected.isConnected) { clearSelection(); return; }
+      if (!state.selected.isConnected) {
+        // The page re-rendered the element away. Typed text is still the
+        // user's (as in restoreFailedDraft): hide the box, keep the composer.
+        // shortcut: tracking stops here, so a node put back later is not
+        // re-anchored; keep ticking if moved (not remounted) nodes matter.
+        if ((composerText() || "").trim()) { selBox.style.display = "none"; return; }
+        clearSelection();
+        return;
+      }
       positionBox(selBox, state.selected);
       if (input) positionFloat(input, state.selected);
       rafId = requestAnimationFrame(tick);
