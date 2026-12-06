@@ -404,10 +404,12 @@ export function useDesignTweakPageState() {
     setPreviewNonce(Date.now())
     setMode('preview')
     setStatus('')
+    // The dev-server editor is a draft about the project being left.
+    if (p.id !== previewId) { setDevOpen(false); setDevDraft(''); setDevError('') }
     try { localStorage.removeItem('ste_disconnected') } catch { /* ignore */ }
     // Persist as the "last previewed" so it restores after a restart.
     selectProject(p.id).catch(() => {})
-  }, [])
+  }, [previewId])
 
   const connect = useCallback(() => switchTo(selected), [switchTo, selected])
 

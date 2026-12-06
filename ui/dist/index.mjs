@@ -2972,11 +2972,16 @@ function useDesignTweakPageState() {
 		setPreviewNonce(Date.now());
 		setMode("preview");
 		setStatus("");
+		if (p.id !== previewId) {
+			setDevOpen(false);
+			setDevDraft("");
+			setDevError("");
+		}
 		try {
 			localStorage.removeItem("ste_disconnected");
 		} catch {}
 		selectProject(p.id).catch(() => {});
-	}, []);
+	}, [previewId]);
 	const connect = useCallback(() => switchTo(selected), [switchTo, selected]);
 	const disconnect = useCallback(() => {
 		setPreviewId("");
