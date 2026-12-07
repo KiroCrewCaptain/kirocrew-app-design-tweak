@@ -2773,7 +2773,7 @@ function useDesignTweakPageState() {
 	const [detecting, setDetecting] = useState(false);
 	const [devOpen, setDevOpen] = useState(false);
 	const [devDraft, setDevDraft] = useState("");
-	const [starting, setStarting] = useState(false);
+	const [startingIds, setStartingIds] = useState([]);
 	const [devError, setDevError] = useState("");
 	const [histOpen, setHistOpen] = useState(false);
 	const [previewId, setPreviewId] = useState("");
@@ -3503,24 +3503,28 @@ function useDesignTweakPageState() {
 	}, [previewId, setDevServer]);
 	const startDevServer$1 = useCallback(async () => {
 		if (!previewId) return;
-		setStarting(true);
+		const startedFor = previewId;
+		setStartingIds((ids) => [...ids, startedFor]);
 		setDevError("");
 		setStatus(previewProject?.devCommand ? t("status.starting_command", { command: previewProject.devCommand }) : t("status.starting_dev_server"));
 		try {
-			const out = await startDevServer(previewId);
+			const out = await startDevServer(startedFor);
 			if (!out?.ok) {
-				setDevError(out?.error || t("status.could_not_start_dev_server"));
-				setStatus("");
+				if (previewIdRef.current === startedFor) {
+					setDevError(out?.error || t("status.could_not_start_dev_server"));
+					setStatus("");
+				}
 				return;
 			}
 			await refresh();
+			if (previewIdRef.current !== startedFor) return;
 			setPreviewNonce(Date.now());
 			const shown = out.devUrl || out.url || "";
 			setStatus(out.adopted ? t("status.using_running_dev_server", { url: shown }) : t("status.dev_server_running", { url: shown }));
 		} catch (err) {
-			setDevError(errMsg(err));
+			if (previewIdRef.current === startedFor) setDevError(errMsg(err));
 		} finally {
-			setStarting(false);
+			setStartingIds((ids) => ids.filter((id) => id !== startedFor));
 		}
 	}, [
 		previewId,
@@ -3539,6 +3543,32 @@ function useDesignTweakPageState() {
 			setStatus(t("status.stop_failed", { error: errMsg(err) }));
 		}
 	}, [previewId, refresh]);
+	const setEditMode = useCallback((m) => {
+		setMode(m);
+		try {
+			const cs = getComputedStyle(document.documentElement);
+			const v = (n) => cs.getPropertyValue(n).trim();
+			const theme = {
+				accent: v("--accent"),
+				accentFg: v("--accent-fg"),
+				panel: v("--panel"),
+				card: v("--card"),
+				bgElevated: v("--bg-elevated"),
+				text: v("--text"),
+				textStrong: v("--text-strong"),
+				muted: v("--muted"),
+				border: v("--border"),
+				info: v("--info"),
+				ok: v("--ok"),
+				warn: v("--warn")
+			};
+			postToOverlay({
+				type: "state",
+				editMode: m === "edit",
+				theme
+			});
+		} catch {}
+	}, [postToOverlay]);
 	return {
 		ime,
 		selectedId,
@@ -3556,7 +3586,7 @@ function useDesignTweakPageState() {
 		setDevOpen,
 		devDraft,
 		setDevDraft,
-		starting,
+		starting: !!previewId && startingIds.includes(previewId),
 		devError,
 		histOpen,
 		setHistOpen,
@@ -3609,32 +3639,7 @@ function useDesignTweakPageState() {
 		setDevServer,
 		useDetectedDevServer,
 		startDevServer: startDevServer$1,
-		setEditMode: useCallback((m) => {
-			setMode(m);
-			try {
-				const cs = getComputedStyle(document.documentElement);
-				const v = (n) => cs.getPropertyValue(n).trim();
-				const theme = {
-					accent: v("--accent"),
-					accentFg: v("--accent-fg"),
-					panel: v("--panel"),
-					card: v("--card"),
-					bgElevated: v("--bg-elevated"),
-					text: v("--text"),
-					textStrong: v("--text-strong"),
-					muted: v("--muted"),
-					border: v("--border"),
-					info: v("--info"),
-					ok: v("--ok"),
-					warn: v("--warn")
-				};
-				postToOverlay({
-					type: "state",
-					editMode: m === "edit",
-					theme
-				});
-			} catch {}
-		}, [postToOverlay])
+		setEditMode
 	};
 }
 function errMsg(err) {

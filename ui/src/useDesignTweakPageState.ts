@@ -148,7 +148,8 @@ export function useDesignTweakPageState() {
   const [detecting, setDetecting] = useState(false)
   const [devOpen, setDevOpen] = useState(false)     // dev-server editor in the action bar
   const [devDraft, setDevDraft] = useState('')
-  const [starting, setStarting] = useState(false)
+  // The projects whose dev server is starting, so only those projects read as starting.
+  const [startingIds, setStartingIds] = useState<string[]>([])
   const [devError, setDevError] = useState('')
   const [histOpen, setHistOpen] = useState(false)
   const [previewId, setPreviewId] = useState('')
@@ -1130,19 +1131,26 @@ export function useDesignTweakPageState() {
   // user already has running rather than starting a second one.
   const startDevServer = useCallback(async () => {
     if (!previewId) return
-    setStarting(true)
+    const startedFor = previewId
+    setStartingIds((ids) => [...ids, startedFor])
     setDevError('')
     setStatus(previewProject?.devCommand
       ? i18nT('status.starting_command', { command: previewProject.devCommand })
       : i18nT('status.starting_dev_server'))
     try {
-      const out = await apiStartDevServer(previewId)
+      const out = await apiStartDevServer(startedFor)
+      // The start waits for the server to listen, so the person may have moved to
+      // another project meanwhile. `switchTo` cleared the error and status of the
+      // project it left; a late result must not write them onto this one.
       if (!out?.ok) {
-        setDevError(out?.error || i18nT('status.could_not_start_dev_server'))
-        setStatus('')
+        if (previewIdRef.current === startedFor) {
+          setDevError(out?.error || i18nT('status.could_not_start_dev_server'))
+          setStatus('')
+        }
         return
       }
       await refresh()
+      if (previewIdRef.current !== startedFor) return
       setPreviewNonce(Date.now())
       // Report the DEV server's own address, not the injecting proxy's ephemeral
       // port — 5173 is the number the user recognises and can open themselves.
@@ -1150,8 +1158,8 @@ export function useDesignTweakPageState() {
       setStatus(out.adopted
         ? i18nT('status.using_running_dev_server', { url: shown })
         : i18nT('status.dev_server_running', { url: shown }))
-    } catch (err) { setDevError(errMsg(err)) }
-    finally { setStarting(false) }
+    } catch (err) { if (previewIdRef.current === startedFor) setDevError(errMsg(err)) }
+    finally { setStartingIds((ids) => ids.filter((id) => id !== startedFor)) }
   }, [previewId, previewProject, refresh])
 
   const stopDevServer = useCallback(async () => {
@@ -1186,6 +1194,9 @@ export function useDesignTweakPageState() {
   // Reference otherwise-derived-only state so an unused-locals build stays green
   // without dropping fields the backend contract and future UI still rely on.
   void activeId; void serving; void stopDevServer
+
+  // Only a project whose start is running reads as starting; the others keep their button.
+  const starting = !!previewId && startingIds.includes(previewId)
 
   return {
     ime, selectedId, ddOpen, setDdOpen, ddIn, ddTriggerRef, ddPanelRef, adding, setAdding, newPath,
