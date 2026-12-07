@@ -257,9 +257,14 @@ def serves_html(runtime: Any, port: int) -> bool:
             url,
             headers={"User-Agent": "DesignTweak-Detect"},
         )
+        # No proxy, as the relay's ``http.client`` connection has none: urllib
+        # reads ``http_proxy`` and ``no_proxy`` matches the host string, so the
+        # common ``no_proxy=localhost`` does not cover 127.0.0.1, and the probe
+        # would grade the proxy's own answer (an HTML error page, or a refusal).
+        opener = runtime.urllib.request.build_opener(runtime.urllib.request.ProxyHandler({}))
         # The URL has a literal scheme and host, and ``port`` was parsed as an int.
         # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-        with runtime.urllib.request.urlopen(  # noqa: S310
+        with opener.open(  # noqa: S310
             request,
             timeout=runtime._PROBE_TIMEOUT,
         ) as response:
