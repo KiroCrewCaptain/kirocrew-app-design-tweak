@@ -9,6 +9,7 @@ from __future__ import annotations
 import subprocess
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -213,6 +214,13 @@ class TestCwdForPids:
 # ---------------------------------------------------------------------------
 
 
+def _stub_probe(monkeypatch, open_fn):
+    """Answer the probe's request with *open_fn* (it opens through its own opener)."""
+    monkeypatch.setattr(
+        urllib.request, "build_opener", lambda *handlers: SimpleNamespace(open=open_fn)
+    )
+
+
 class TestServesHtml:
     """Verifies the HTML content-type probe that distinguishes dev servers
     from API servers and language servers sharing the same project folder."""
@@ -224,7 +232,7 @@ class TestServesHtml:
         mock_resp.headers = {"Content-Type": "text/html; charset=utf-8"}
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
-        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: mock_resp)
+        _stub_probe(monkeypatch, lambda *a, **kw: mock_resp)
 
         assert server._serves_html(3000) is True
 
@@ -235,7 +243,7 @@ class TestServesHtml:
         mock_resp.headers = {"Content-Type": "application/json"}
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
-        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: mock_resp)
+        _stub_probe(monkeypatch, lambda *a, **kw: mock_resp)
 
         assert server._serves_html(3000) is False
 
@@ -249,7 +257,7 @@ class TestServesHtml:
         def raise_http_error(*a, **kw):
             raise exc
 
-        monkeypatch.setattr(urllib.request, "urlopen", raise_http_error)
+        _stub_probe(monkeypatch, raise_http_error)
         assert server._serves_html(3000) is True
 
     def test_false_on_http_error_without_html(self, monkeypatch):
@@ -261,7 +269,7 @@ class TestServesHtml:
         def raise_http_error(*a, **kw):
             raise exc
 
-        monkeypatch.setattr(urllib.request, "urlopen", raise_http_error)
+        _stub_probe(monkeypatch, raise_http_error)
         assert server._serves_html(3000) is False
 
     @pytest.mark.parametrize(
@@ -280,7 +288,7 @@ class TestServesHtml:
         def raise_exc(*a, **kw):
             raise exc
 
-        monkeypatch.setattr(urllib.request, "urlopen", raise_exc)
+        _stub_probe(monkeypatch, raise_exc)
         assert server._serves_html(9999) is False
 
 
