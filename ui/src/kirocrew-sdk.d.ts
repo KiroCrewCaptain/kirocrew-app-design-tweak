@@ -49,7 +49,23 @@ declare module '@kirocrew/app-sdk' {
 }
 
 declare module '@kirocrew/app-sdk/ui' {
-  import type { ComponentType, ForwardRefExoticComponent, HTMLAttributes, MouseEvent, KeyboardEvent, RefAttributes } from 'react'
+  import type {
+    ButtonHTMLAttributes, ComponentType, ForwardRefExoticComponent, HTMLAttributes, MouseEvent,
+    KeyboardEvent, ReactNode, RefAttributes,
+  } from 'react'
+
+  export const Btn: ForwardRefExoticComponent<
+    ButtonHTMLAttributes<HTMLButtonElement> & { danger?: boolean; primary?: boolean } & RefAttributes<HTMLButtonElement>
+  >
+
+  export const Modal: ComponentType<{
+    open: boolean
+    onClose: () => void
+    title?: ReactNode
+    maxWidth?: number
+    footer?: ReactNode
+    children?: ReactNode
+  }>
 
   export const Clickable: ForwardRefExoticComponent<
     Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'onClick'> & {

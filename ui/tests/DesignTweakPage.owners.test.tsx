@@ -3,8 +3,7 @@
  *
  * The page file stays the page's one import path (`index.tsx`, the bundle entry,
  * renders it) and renders the rail and the preview; its state, effects and actions live in
- * `useDesignTweakPageState`, bar `deleteReq`, whose native `confirm()` keeps it
- * in the page. These pins keep that shape honest:
+ * `useDesignTweakPageState`. These pins keep that shape honest:
  *
  *  - the page still exports what it exported as one file;
  *  - the owner never imports the page, and nothing outside the page under

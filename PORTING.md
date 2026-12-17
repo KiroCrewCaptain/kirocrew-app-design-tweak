@@ -275,6 +275,7 @@ dashboard page or its tests) between `4bb268b4e9` and `b2582547d9`:
 | #40370 `c309b97c64` | The dev-server tests replace `Popen` on the backend's own `subprocess` binding, not the global one the host's resolver pool also spawns through | `tests/test_devproc.py` (0.10.2) |
 | #40914 `5673a8177d` | The Node lookup skips the drive-less `/...` directories on Windows | `backend/dev_preview.py`, `tests/test_windows_support.py` (this repository's #5) |
 | #44437 `52b9779dd1` | The preview listeners answer only a loopback `Host` | `backend/dev_preview.py`, `backend/preview_files.py`, `backend/server.py`, `tests/test_preview_host_guard.py` (this repository's #6) |
+| This repository's #22, for kirodotdev/KiroCrew#15976 | Delete request asks in-app instead of through `window.confirm`, and the delete action moves into `useDesignTweakPageState`. The request is taken when the question opens, and a Delete press on another request while it is open is ignored. Deleting a different request while one is in flight still works. Cancel and Escape return focus to the row's menu trigger, because choosing a menu item now focuses the trigger, as Radix does | `ui/src/ConfirmDialog.tsx` (new, the dashboard's `useConfirm` over the SDK's `Modal` and `Btn`, as the Meetings app restates it), `ui/src/useDesignTweakPageState.ts`, `ui/src/DesignTweakPage.tsx`, `ui/src/DropdownMenu.tsx` (an item focuses the trigger), `common.cancel` in every `ui/i18n/` catalog, `Btn` and `Modal` in `ui/src/kirocrew-sdk.d.ts` and the test stub; `ui/tests/DesignTweakHistoryCov80.test.tsx`, `ui/tests/confirmAction.ts` (new) |
 
 ## UI
 
@@ -293,7 +294,7 @@ file).
 | `react-router-dom` `useNavigate` (`useDesignTweakPageState.ts:14`) | SDK `useNavigate` (the one "open in chat" hop) |
 | `components/Clickable`, `components/ErrorNotice`, `hooks/useImeGuard` | The same from `@kirocrew/app-sdk/ui` and `@kirocrew/app-sdk` |
 | `components/ui/dropdown-menu`, `components/FolderBody`, `utils/timeAgo`, `i18n/format` `fmtList` | `ui/src/DropdownMenu.tsx`, `ui/src/FolderBody.tsx`, `ui/src/timeAgo.ts`, `ui/src/fmtList.ts` (gap 6) |
-| `i18n/t.i18nT` with `apps.designTweak.*` keys | `t()` in `ui/src/i18n.ts` over `ui/i18n/<locale>.json` (all 12 dashboard locales): the subtree (English from `en.json` plus `en.manual.json`), plus `pages.chatPage.send_failed`, `pages.chatPage.send_failed_with_error`, `api.client.accepted_body_unreadable` and `pages.chat.recoveryCard.no_response_returned` as `common.*`. Exact locale, then base language, then English |
+| `i18n/t.i18nT` with `apps.designTweak.*` keys | `t()` in `ui/src/i18n.ts` over `ui/i18n/<locale>.json` (all 12 dashboard locales): the subtree (English from `en.json` plus `en.manual.json`), plus `pages.chatPage.send_failed`, `pages.chatPage.send_failed_with_error`, `api.client.accepted_body_unreadable`, `pages.chat.recoveryCard.no_response_returned` and `components.confirmDialog.cancel` as `common.*`. Exact locale, then base language, then English |
 
 ## Tests
 

@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "Cancelar",
     "send_failed": "Falha no envio",
     "send_failed_with_error": "Falha ao enviar: {{error}}",
     "accepted_body_unreadable": "O servidor aceitou a solicitação, mas a resposta não pôde ser lida.",

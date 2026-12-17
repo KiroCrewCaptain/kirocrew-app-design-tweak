@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "キャンセル",
     "send_failed": "送信に失敗しました",
     "send_failed_with_error": "送信に失敗しました: {{error}}",
     "accepted_body_unreadable": "サーバーはリクエストを受け付けましたが、応答を読み取れませんでした。",
