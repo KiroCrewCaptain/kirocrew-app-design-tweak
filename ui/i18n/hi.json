@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "रद्द करें",
     "send_failed": "भेजना विफल",
     "send_failed_with_error": "भेजना विफल: {{error}}",
     "accepted_body_unreadable": "सर्वर ने अनुरोध स्वीकार कर लिया, लेकिन उसका जवाब पढ़ा नहीं जा सका।",

@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "취소",
     "send_failed": "전송 실패",
     "send_failed_with_error": "전송 실패: {{error}}",
     "accepted_body_unreadable": "서버가 요청을 수락했지만 응답을 읽을 수 없었습니다.",

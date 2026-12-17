@@ -4,7 +4,53 @@
  * way a user would.
  */
 
-import { forwardRef, type HTMLAttributes, type KeyboardEvent, type MouseEvent } from 'react'
+import {
+  forwardRef, useEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent,
+  type MouseEvent, type ReactNode,
+} from 'react'
+
+export const Btn = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { danger?: boolean; primary?: boolean }
+>(function Btn({ danger: _danger, primary: _primary, type = 'button', ...rest }, ref) {
+  return <button ref={ref} type={type} {...rest} />
+})
+
+interface ModalProps {
+  open: boolean
+  onClose: () => void
+  title?: ReactNode
+  maxWidth?: number
+  footer?: ReactNode
+  children?: ReactNode
+}
+
+export function Modal(props: ModalProps) {
+  return props.open ? <ModalDialog {...props} /> : null
+}
+
+// Escape closes it, and focus moves the way the host's focus trap moves it by
+// default: in on open, and back on close to what held focus when it opened.
+function ModalDialog({ onClose, title, footer, children }: ModalProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    ref.current?.querySelector<HTMLElement>('button')?.focus()
+    return () => { opener?.focus() }
+  }, [])
+  return (
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={typeof title === 'string' ? title : undefined}
+      onKeyDown={e => { if (e.key === 'Escape') onClose() }}
+    >
+      <h2>{title}</h2>
+      {children}
+      {footer}
+    </div>
+  )
+}
 
 type ClickableProps = Omit<HTMLAttributes<HTMLDivElement>, 'role' | 'onClick'> & {
   onClick: (e?: MouseEvent | KeyboardEvent) => void

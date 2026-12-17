@@ -5,10 +5,11 @@
  * align`, `DropdownMenuItem onSelect`. The class strings are the dashboard's.
  *
  * The content renders into `document.body` at a fixed point under the trigger,
- * so no scrolling or clipped ancestor can hide it. It closes on Escape (focus
- * returns to the trigger), on a press outside it, on a scroll, on a resize, and
- * after an item runs. The first item takes focus when it opens, and the arrow
- * keys move between items.
+ * so no scrolling or clipped ancestor can hide it. It closes on Escape, on a
+ * press outside it, on a scroll, on a resize, and after an item runs. Escape and
+ * an item focus the trigger, as Radix does, so a dialog the item opens returns
+ * focus there. The first item takes focus when it opens, and the arrow keys move
+ * between items.
  */
 
 import {
@@ -162,11 +163,12 @@ export function DropdownMenuItem({
   className?: string
   children?: ReactNode
 }) {
-  const { setOpen } = useMenu()
+  const { setOpen, triggerRef } = useMenu()
   const run = useCallback(() => {
     setOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
     onSelect?.()
-  }, [setOpen, onSelect])
+  }, [setOpen, triggerRef, onSelect])
   return (
     <div
       role="menuitem"
