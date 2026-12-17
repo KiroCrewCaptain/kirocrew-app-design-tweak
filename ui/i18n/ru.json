@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "Отмена",
     "send_failed": "Не удалось отправить",
     "send_failed_with_error": "Не удалось отправить: {{error}}",
     "accepted_body_unreadable": "Сервер принял запрос, но ответ не удалось прочитать.",

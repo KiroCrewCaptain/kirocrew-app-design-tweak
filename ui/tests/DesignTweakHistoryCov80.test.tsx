@@ -7,9 +7,10 @@
  * exercise the component's actual branching, not just bump statement counts.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import DesignTweak from '../src/DesignTweakPage'
 import { renderWithProviders } from './helpers'
+import { confirmAction } from './confirmAction'
 import { t as i18nT } from '../src/i18n'
 
 vi.mock('../src/api', async (importOriginal) => ({
@@ -153,8 +154,6 @@ describe('DesignTweakPage — history, archive, states', () => {
     vi.useFakeTimers({ now: FROZEN_NOW, shouldAdvanceTime: true })
     vi.clearAllMocks()
     mockNavigate.mockClear()
-    // Suppress window.confirm for delete tests
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
   afterEach(() => {
@@ -394,15 +393,17 @@ describe('DesignTweakPage — history, archive, states', () => {
       i18nT('requests.delete_request'),
     )
     fireEvent.click(deleteItem)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.querySelector('p')).toHaveTextContent(i18nT('requests.delete_confirm', { number: 1 }))
+    expect(within(dialog).getByRole('heading')).toHaveTextContent(/^Delete request$/)
+    await confirmAction('Delete request')
 
-    // window.confirm was mocked to return true
     await waitFor(() => {
       expect(mockedDeleteRequest).toHaveBeenCalledWith('req-1')
     })
   })
 
   it('does not delete when the user cancels the confirmation dialog', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
     setupHappyPath()
     renderWithProviders(<DesignTweak />)
 
@@ -421,10 +422,93 @@ describe('DesignTweakPage — history, archive, states', () => {
       i18nT('requests.delete_request'),
     )
     fireEvent.click(deleteItem)
+    await confirmAction('Cancel')
 
-    // Confirm was called but returned false — deleteRequest must NOT fire
-    expect(window.confirm).toHaveBeenCalled()
     expect(mockedDeleteRequest).not.toHaveBeenCalled()
+  })
+
+  it('deletes the captured request after its project and queue disappear', async () => {
+    mockedDeleteRequest.mockResolvedValue({ ok: true })
+    setupHappyPath()
+    const { queryClient } = renderWithProviders(<DesignTweak />)
+    openMenu(await screen.findByLabelText(i18nT('requests.more_actions', { number: 1 })))
+    fireEvent.click(await screen.findByText('Delete request'))
+    await screen.findByRole('dialog')
+    act(() => {
+      queryClient.setQueryData(['design-tweak', 'projects'], { projects: [], activeId: '' })
+      queryClient.setQueryData(['design-tweak', 'queue'], { pending: [] })
+    })
+    await waitFor(() => expect(screen.queryByLabelText(i18nT('requests.more_actions', { number: 1 }))).not.toBeInTheDocument())
+    await confirmAction('Delete request')
+    await waitFor(() => expect(mockedDeleteRequest).toHaveBeenCalledWith('req-1'))
+  })
+
+  it('keeps the first request when another is pressed during confirmation', async () => {
+    mockedDeleteRequest.mockResolvedValue({ ok: true })
+    setupHappyPath({ pending: [makeRequest(), makeRequest({ id: 'req-2', number: 2 })] })
+    renderWithProviders(<DesignTweak />)
+    openMenu(await screen.findByLabelText(i18nT('requests.more_actions', { number: 1 })))
+    fireEvent.click(await screen.findByText('Delete request'))
+    await screen.findByRole('dialog')
+    openMenu(screen.getByLabelText(i18nT('requests.more_actions', { number: 2 })))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete request' }))
+    expect(screen.getByRole('dialog').querySelector('p')).toHaveTextContent(i18nT('requests.delete_confirm', { number: 1 }))
+    await confirmAction('Delete request')
+    await waitFor(() => expect(mockedDeleteRequest.mock.calls).toEqual([['req-1']]))
+  })
+
+  it.each(['Cancel', 'Escape'])('returns focus to the menu trigger after %s', async (dismiss) => {
+    setupHappyPath()
+    renderWithProviders(<DesignTweak />)
+    const trigger = await screen.findByLabelText(i18nT('requests.more_actions', { number: 1 }))
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: 'Delete request' })
+    await waitFor(() => expect(screen.getAllByRole('menuitem')[0]).toHaveFocus())
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(item).toHaveFocus()
+    fireEvent.keyDown(item, { key: 'Enter' })
+    const dialog = await screen.findByRole('dialog')
+    if (dismiss === 'Cancel') fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    else fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(trigger).toHaveFocus()
+    expect(mockedDeleteRequest).not.toHaveBeenCalled()
+  })
+
+  it('returns focus to the menu trigger while a keyboard Archive is pending', async () => {
+    let finish!: (value: { ok: boolean }) => void
+    mockedClearRequest.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    setupHappyPath()
+    renderWithProviders(<DesignTweak />)
+    const trigger = await screen.findByLabelText(i18nT('requests.more_actions', { number: 1 }))
+    trigger.focus()
+    fireEvent.keyDown(trigger, { key: 'Enter' })
+    const item = await screen.findByRole('menuitem', { name: i18nT('requests.archive_to_history') })
+    await waitFor(() => expect(item).toHaveFocus())
+    fireEvent.keyDown(item, { key: 'Enter' })
+    await waitFor(() => expect(mockedClearRequest).toHaveBeenCalledWith('req-1'))
+    expect(item).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    await act(async () => finish({ ok: true }))
+  })
+
+  it('deletes a different request while the first API call is pending', async () => {
+    let finish!: (value: { ok: boolean }) => void
+    const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve })
+    mockedDeleteRequest.mockImplementation((id: string) => id === 'req-1' ? pending : Promise.resolve({ ok: true }))
+    setupHappyPath({ pending: [makeRequest(), makeRequest({ id: 'req-2', number: 2 })] })
+    renderWithProviders(<DesignTweak />)
+    openMenu(await screen.findByLabelText(i18nT('requests.more_actions', { number: 1 })))
+    fireEvent.click(await screen.findByText('Delete request'))
+    await confirmAction('Delete request')
+    await waitFor(() => expect(mockedDeleteRequest).toHaveBeenCalledWith('req-1'))
+    openMenu(await screen.findByLabelText(i18nT('requests.more_actions', { number: 2 })))
+    fireEvent.click(await screen.findByText('Delete request'))
+    expect((await screen.findByRole('dialog')).querySelector('p')).toHaveTextContent(i18nT('requests.delete_confirm', { number: 2 }))
+    await confirmAction('Delete request')
+    await waitFor(() => expect(mockedDeleteRequest.mock.calls).toEqual([['req-1'], ['req-2']]))
+    await act(async () => finish({ ok: true }))
   })
 
   it('shows an error status when delete fails', async () => {
@@ -447,6 +531,7 @@ describe('DesignTweakPage — history, archive, states', () => {
       i18nT('requests.delete_request'),
     )
     fireEvent.click(deleteItem)
+    await confirmAction('Delete request')
 
     await waitFor(() => {
       expect(

@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "Abbrechen",
     "send_failed": "Senden fehlgeschlagen",
     "send_failed_with_error": "Senden fehlgeschlagen: {{error}}",
     "accepted_body_unreadable": "Der Server hat die Anfrage angenommen, aber die Antwort konnte nicht gelesen werden.",

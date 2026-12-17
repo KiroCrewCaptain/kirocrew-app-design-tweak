@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "Annulla",
     "send_failed": "Invio non riuscito",
     "send_failed_with_error": "Invio non riuscito: {{error}}",
     "accepted_body_unreadable": "Il server ha accettato la richiesta, ma la risposta non è stata leggibile.",
