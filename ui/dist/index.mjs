@@ -4365,7 +4365,7 @@ function DesignTweak() {
 							})]
 						}), previewId && /* @__PURE__ */ jsx("div", {
 							className: "relative",
-							children: previewProject?.previewUrl && !devOpen ? /* @__PURE__ */ jsxs("div", {
+							children: previewProject?.previewUrl && !devOpen && !(previewProject.previewMode === "static" && previewProject.needsDevServer) ? /* @__PURE__ */ jsxs("div", {
 								className: "flex items-center gap-1 h-8 pl-2 pr-1 rounded-xl",
 								style: { background: "var(--accent-subtle)" },
 								children: [/* @__PURE__ */ jsx("span", {
