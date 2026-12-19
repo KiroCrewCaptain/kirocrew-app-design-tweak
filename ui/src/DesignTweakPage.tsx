@@ -909,10 +909,13 @@ export default function DesignTweak() {
             </div>
 
             {/* Dev-server control. Sits beside Dimensions because that is where you
-                are when a preview looks wrong — the add-form only covers new projects. */}
+                are when a preview looks wrong — the add-form only covers new projects.
+                A framework project served from disk frames a page that asks for this
+                button, so its static address shows the button, not the chip. */}
             {previewId && (
               <div className="relative">
                 {previewProject?.previewUrl && !devOpen
+                  && !(previewProject.previewMode === 'static' && previewProject.needsDevServer)
                   ? (
                     <div
                       className="flex items-center gap-1 h-8 pl-2 pr-1 rounded-xl"
