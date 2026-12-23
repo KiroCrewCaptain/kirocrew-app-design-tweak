@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "Cancel",
     "send_failed": "Send failed",
     "send_failed_with_error": "Send failed: {{error}}",
     "accepted_body_unreadable": "The server accepted the request, but its reply could not be read.",

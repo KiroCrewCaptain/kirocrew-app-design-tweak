@@ -1,8 +1,8 @@
 import { activeLocale, fmtRelative, useAppApi, useImeGuard, useLanguageGeneration, useNavigate } from "@kirocrew/app-sdk";
-import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ChevronDown, ChevronRight, Eye, Folder, FolderOpen, History, MessageSquare, Monitor, MoreHorizontal, Pencil, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { Clickable, ErrorNotice } from "@kirocrew/app-sdk/ui";
-import { jsx, jsxs } from "react/jsx-runtime";
+import { Btn, Clickable, ErrorNotice, Modal } from "@kirocrew/app-sdk/ui";
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 // src/appApi.ts
@@ -186,10 +186,11 @@ function isDisabled(el) {
 * align`, `DropdownMenuItem onSelect`. The class strings are the dashboard's.
 *
 * The content renders into `document.body` at a fixed point under the trigger,
-* so no scrolling or clipped ancestor can hide it. It closes on Escape (focus
-* returns to the trigger), on a press outside it, on a scroll, on a resize, and
-* after an item runs. The first item takes focus when it opens, and the arrow
-* keys move between items.
+* so no scrolling or clipped ancestor can hide it. It closes on Escape, on a
+* press outside it, on a scroll, on a resize, and after an item runs. Escape and
+* an item focus the trigger, as Radix does, so a dialog the item opens returns
+* focus there. The first item takes focus when it opens, and the arrow keys move
+* between items.
 */
 var MenuContext = createContext(null);
 function useMenu() {
@@ -312,11 +313,16 @@ function DropdownMenuContent({ align = "start", className = "", onClick, childre
 	}), document.body);
 }
 function DropdownMenuItem({ onSelect, className = "", children }) {
-	const { setOpen } = useMenu();
+	const { setOpen, triggerRef } = useMenu();
 	const run = useCallback(() => {
 		setOpen(false);
+		triggerRef.current?.focus({ preventScroll: true });
 		onSelect?.();
-	}, [setOpen, onSelect]);
+	}, [
+		setOpen,
+		triggerRef,
+		onSelect
+	]);
 	return /* @__PURE__ */ jsx("div", {
 		role: "menuitem",
 		tabIndex: -1,
@@ -485,6 +491,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "বাতিল",
 			"send_failed": "পাঠানো যায়নি",
 			"send_failed_with_error": "পাঠানো যায়নি: {{error}}",
 			"accepted_body_unreadable": "সার্ভার অনুরোধ গ্রহণ করেছে, কিন্তু তার উত্তর পড়া যায়নি।",
@@ -629,6 +636,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Abbrechen",
 			"send_failed": "Senden fehlgeschlagen",
 			"send_failed_with_error": "Senden fehlgeschlagen: {{error}}",
 			"accepted_body_unreadable": "Der Server hat die Anfrage angenommen, aber die Antwort konnte nicht gelesen werden.",
@@ -773,6 +781,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Cancel",
 			"send_failed": "Send failed",
 			"send_failed_with_error": "Send failed: {{error}}",
 			"accepted_body_unreadable": "The server accepted the request, but its reply could not be read.",
@@ -917,6 +926,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Cancelar",
 			"send_failed": "Error al enviar",
 			"send_failed_with_error": "Error al enviar: {{error}}",
 			"accepted_body_unreadable": "El servidor aceptó la solicitud, pero no se pudo leer la respuesta.",
@@ -1061,6 +1071,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Annuler",
 			"send_failed": "Échec de l’envoi",
 			"send_failed_with_error": "Échec de l'envoi : {{error}}",
 			"accepted_body_unreadable": "Le serveur a accepté la requête, mais la réponse n'a pas pu être lue.",
@@ -1205,6 +1216,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "रद्द करें",
 			"send_failed": "भेजना विफल",
 			"send_failed_with_error": "भेजना विफल: {{error}}",
 			"accepted_body_unreadable": "सर्वर ने अनुरोध स्वीकार कर लिया, लेकिन उसका जवाब पढ़ा नहीं जा सका।",
@@ -1349,6 +1361,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Annulla",
 			"send_failed": "Invio non riuscito",
 			"send_failed_with_error": "Invio non riuscito: {{error}}",
 			"accepted_body_unreadable": "Il server ha accettato la richiesta, ma la risposta non è stata leggibile.",
@@ -1493,6 +1506,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "キャンセル",
 			"send_failed": "送信に失敗しました",
 			"send_failed_with_error": "送信に失敗しました: {{error}}",
 			"accepted_body_unreadable": "サーバーはリクエストを受け付けましたが、応答を読み取れませんでした。",
@@ -1637,6 +1651,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "취소",
 			"send_failed": "전송 실패",
 			"send_failed_with_error": "전송 실패: {{error}}",
 			"accepted_body_unreadable": "서버가 요청을 수락했지만 응답을 읽을 수 없었습니다.",
@@ -1781,6 +1796,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Cancelar",
 			"send_failed": "Falha no envio",
 			"send_failed_with_error": "Falha ao enviar: {{error}}",
 			"accepted_body_unreadable": "O servidor aceitou a solicitação, mas a resposta não pôde ser lida.",
@@ -1925,6 +1941,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "Отмена",
 			"send_failed": "Не удалось отправить",
 			"send_failed_with_error": "Не удалось отправить: {{error}}",
 			"accepted_body_unreadable": "Сервер принял запрос, но ответ не удалось прочитать.",
@@ -2069,6 +2086,7 @@ var CATALOGS = {
 			"page_label": "Design Tweak"
 		},
 		common: {
+			"cancel": "取消",
 			"send_failed": "发送失败",
 			"send_failed_with_error": "发送失败：{{error}}",
 			"accepted_body_unreadable": "服务器已接受请求，但无法读取其响应。",
@@ -2142,6 +2160,154 @@ function timeAgo(ts) {
 	const now = Date.now();
 	if (at.getTime() > now && at.getTime() - now < SKEW_TOLERANCE_MS) return fmtRelative(now, { now });
 	return fmtRelative(at, { now });
+}
+// src/delivery.ts
+/** Does this request still need something done to complete delivery? */
+function needsDeliveryRetry(req) {
+	return !req.deliveredAt;
+}
+/**
+* Is this request's batch present in the session — delivered or merely queued?
+*
+* The queue half is load-bearing: seconds after a send the prompt is accepted
+* but not yet turned into a message, so a transcript-only check would read
+* "absent" and offer a resend that duplicates it.
+*
+* A miss is only decisive within the window the host returns (the recent
+* transcript, not all history). `deliveryVerdict` is what encodes that limit;
+* this function answers the narrower question.
+*/
+function transcriptHasRequest(t, requestId) {
+	if (!t || !requestId) return false;
+	const hit = (s) => typeof s === "string" && s.includes(requestId);
+	const messages = Array.isArray(t.messages) ? t.messages : [];
+	const queue = Array.isArray(t.queue) ? t.queue : [];
+	return messages.some((m) => hit(m?.content)) || queue.some((q) => hit(q?.content));
+}
+function deliveryVerdict(req, t) {
+	if (req.deliveredAt) return "delivered";
+	if (!t) return "unknown";
+	if (transcriptHasRequest(t, req.id)) return "delivered";
+	return t.hasMore ? "unknown" : "missing";
+}
+// src/usePointerDrag.ts
+/**
+* Attach the returned handlers to a drag handle:
+*   const drag = usePointerDrag({ onMove: ({ dx }) => setWidth(w0 - dx), threshold: 10 })
+*   <div {...drag} />
+*/
+function usePointerDrag(opts) {
+	const st = useRef({
+		startX: 0,
+		startY: 0,
+		lastX: 0,
+		lastY: 0,
+		active: false,
+		committed: false
+	});
+	const optsRef = useRef(opts);
+	optsRef.current = opts;
+	const fallback = useRef(null);
+	const disarmFallback = useCallback(() => {
+		fallback.current?.dispose();
+		fallback.current = null;
+	}, []);
+	const endRef = useRef(() => {});
+	const onPointerDown = useCallback((e) => {
+		if (e.pointerType === "mouse" && e.button !== 0) return;
+		const el = e.currentTarget;
+		disarmFallback();
+		let captured = true;
+		try {
+			el.setPointerCapture(e.pointerId);
+		} catch {
+			captured = false;
+		}
+		const s = st.current;
+		s.startX = e.clientX;
+		s.startY = e.clientY;
+		s.lastX = e.clientX;
+		s.lastY = e.clientY;
+		s.active = true;
+		s.committed = (optsRef.current.threshold ?? 10) <= 0;
+		if (!captured) {
+			const pointerId = e.pointerId;
+			const onWindowEnd = (ev) => {
+				if (ev.pointerId !== pointerId) return;
+				endRef.current(ev);
+			};
+			window.addEventListener("pointerup", onWindowEnd);
+			window.addEventListener("pointercancel", onWindowEnd);
+			fallback.current = {
+				pointerId,
+				dispose: () => {
+					window.removeEventListener("pointerup", onWindowEnd);
+					window.removeEventListener("pointercancel", onWindowEnd);
+				}
+			};
+		}
+		optsRef.current.onStart?.(e);
+		if (s.committed) optsRef.current.onMove({
+			dx: 0,
+			dy: 0,
+			x: e.clientX,
+			y: e.clientY,
+			first: true
+		});
+		e.preventDefault();
+	}, [disarmFallback]);
+	const onPointerMove = useCallback((e) => {
+		const s = st.current;
+		if (!s.active) return;
+		s.lastX = e.clientX;
+		s.lastY = e.clientY;
+		const dx = e.clientX - s.startX;
+		const dy = e.clientY - s.startY;
+		const threshold = optsRef.current.threshold ?? 10;
+		if (!s.committed) {
+			if (Math.hypot(dx, dy) < threshold) return;
+			s.committed = true;
+		}
+		optsRef.current.onMove({
+			dx,
+			dy,
+			x: e.clientX,
+			y: e.clientY,
+			first: false
+		});
+	}, []);
+	const end = useCallback((e) => {
+		const s = st.current;
+		if (!s.active) return;
+		s.active = false;
+		disarmFallback();
+		const target = "currentTarget" in e ? e.currentTarget : null;
+		try {
+			target?.releasePointerCapture(e.pointerId);
+		} catch {}
+		if (e.type === "pointerup") {
+			s.lastX = e.clientX;
+			s.lastY = e.clientY;
+		}
+		optsRef.current.onEnd?.({
+			dx: s.lastX - s.startX,
+			dy: s.lastY - s.startY,
+			x: s.lastX,
+			y: s.lastY,
+			first: false,
+			committed: s.committed
+		});
+		s.committed = false;
+	}, [disarmFallback]);
+	endRef.current = end;
+	useEffect(() => disarmFallback, [disarmFallback]);
+	return {
+		onPointerDown,
+		onPointerMove,
+		onPointerUp: end,
+		onPointerCancel: end,
+		onLostPointerCapture: end
+	};
 }
 // src/sendTurn.ts
 /**
@@ -2232,6 +2398,63 @@ async function sendTurn(opts) {
 }
 /** The `Error.name` a definitive server refusal carries (the dashboard transport's value). */
 var SEND_REFUSED = "send-refused";
+// src/ConfirmDialog.tsx
+/**
+* The page's async confirmation, restated from the dashboard's
+* `components/ConfirmDialog.tsx` over the SDK's `Modal` and `Btn`: `confirm(opts)`
+* resolves `true` only when the confirm button is pressed; Cancel, Escape, the X
+* button and a backdrop click resolve `false`. A second ask while one is open
+* answers the first "no", and an unmount answers "no". The dashboard's guide
+* marker on the confirm button is not an App Kit seam and is left off.
+*/
+function useConfirm() {
+	const [pending, setPending] = useState(null);
+	const pendingRef = useRef(null);
+	const lastOptsRef = useRef(null);
+	const confirm = useCallback((opts) => {
+		return new Promise((resolve) => {
+			pendingRef.current?.resolve(false);
+			const next = {
+				opts,
+				resolve
+			};
+			pendingRef.current = next;
+			lastOptsRef.current = opts;
+			setPending(next);
+		});
+	}, []);
+	const settle = useCallback((confirmed) => {
+		pendingRef.current?.resolve(confirmed);
+		pendingRef.current = null;
+		setPending(null);
+	}, []);
+	useEffect(() => () => {
+		pendingRef.current?.resolve(false);
+		pendingRef.current = null;
+	}, []);
+	const opts = pending?.opts ?? lastOptsRef.current;
+	return {
+		confirm,
+		confirmDialog: opts ? /* @__PURE__ */ jsx(Modal, {
+			open: !!pending,
+			onClose: () => settle(false),
+			title: opts.title,
+			maxWidth: 440,
+			footer: /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Btn, {
+				onClick: () => settle(false),
+				children: t("common.cancel")
+			}), /* @__PURE__ */ jsx(Btn, {
+				danger: true,
+				onClick: () => settle(true),
+				children: opts.confirmLabel
+			})] }),
+			children: /* @__PURE__ */ jsx("p", {
+				className: "text-sm text-text break-words m-0",
+				children: opts.body
+			})
+		}) : null
+	};
+}
 // src/api.ts
 /** One request through the scoped client; a non-2xx is rethrown as `ApiError`
 *  carrying the server's own sentence. */
@@ -2525,154 +2748,6 @@ async function sendChatMessage(message, slot) {
 function chatRoute(slotKey) {
 	return slotKey ? "/chat?" + new URLSearchParams({ sid: slotKey }).toString() : "/chat";
 }
-// src/delivery.ts
-/** Does this request still need something done to complete delivery? */
-function needsDeliveryRetry(req) {
-	return !req.deliveredAt;
-}
-/**
-* Is this request's batch present in the session — delivered or merely queued?
-*
-* The queue half is load-bearing: seconds after a send the prompt is accepted
-* but not yet turned into a message, so a transcript-only check would read
-* "absent" and offer a resend that duplicates it.
-*
-* A miss is only decisive within the window the host returns (the recent
-* transcript, not all history). `deliveryVerdict` is what encodes that limit;
-* this function answers the narrower question.
-*/
-function transcriptHasRequest(t, requestId) {
-	if (!t || !requestId) return false;
-	const hit = (s) => typeof s === "string" && s.includes(requestId);
-	const messages = Array.isArray(t.messages) ? t.messages : [];
-	const queue = Array.isArray(t.queue) ? t.queue : [];
-	return messages.some((m) => hit(m?.content)) || queue.some((q) => hit(q?.content));
-}
-function deliveryVerdict(req, t) {
-	if (req.deliveredAt) return "delivered";
-	if (!t) return "unknown";
-	if (transcriptHasRequest(t, req.id)) return "delivered";
-	return t.hasMore ? "unknown" : "missing";
-}
-// src/usePointerDrag.ts
-/**
-* Attach the returned handlers to a drag handle:
-*   const drag = usePointerDrag({ onMove: ({ dx }) => setWidth(w0 - dx), threshold: 10 })
-*   <div {...drag} />
-*/
-function usePointerDrag(opts) {
-	const st = useRef({
-		startX: 0,
-		startY: 0,
-		lastX: 0,
-		lastY: 0,
-		active: false,
-		committed: false
-	});
-	const optsRef = useRef(opts);
-	optsRef.current = opts;
-	const fallback = useRef(null);
-	const disarmFallback = useCallback(() => {
-		fallback.current?.dispose();
-		fallback.current = null;
-	}, []);
-	const endRef = useRef(() => {});
-	const onPointerDown = useCallback((e) => {
-		if (e.pointerType === "mouse" && e.button !== 0) return;
-		const el = e.currentTarget;
-		disarmFallback();
-		let captured = true;
-		try {
-			el.setPointerCapture(e.pointerId);
-		} catch {
-			captured = false;
-		}
-		const s = st.current;
-		s.startX = e.clientX;
-		s.startY = e.clientY;
-		s.lastX = e.clientX;
-		s.lastY = e.clientY;
-		s.active = true;
-		s.committed = (optsRef.current.threshold ?? 10) <= 0;
-		if (!captured) {
-			const pointerId = e.pointerId;
-			const onWindowEnd = (ev) => {
-				if (ev.pointerId !== pointerId) return;
-				endRef.current(ev);
-			};
-			window.addEventListener("pointerup", onWindowEnd);
-			window.addEventListener("pointercancel", onWindowEnd);
-			fallback.current = {
-				pointerId,
-				dispose: () => {
-					window.removeEventListener("pointerup", onWindowEnd);
-					window.removeEventListener("pointercancel", onWindowEnd);
-				}
-			};
-		}
-		optsRef.current.onStart?.(e);
-		if (s.committed) optsRef.current.onMove({
-			dx: 0,
-			dy: 0,
-			x: e.clientX,
-			y: e.clientY,
-			first: true
-		});
-		e.preventDefault();
-	}, [disarmFallback]);
-	const onPointerMove = useCallback((e) => {
-		const s = st.current;
-		if (!s.active) return;
-		s.lastX = e.clientX;
-		s.lastY = e.clientY;
-		const dx = e.clientX - s.startX;
-		const dy = e.clientY - s.startY;
-		const threshold = optsRef.current.threshold ?? 10;
-		if (!s.committed) {
-			if (Math.hypot(dx, dy) < threshold) return;
-			s.committed = true;
-		}
-		optsRef.current.onMove({
-			dx,
-			dy,
-			x: e.clientX,
-			y: e.clientY,
-			first: false
-		});
-	}, []);
-	const end = useCallback((e) => {
-		const s = st.current;
-		if (!s.active) return;
-		s.active = false;
-		disarmFallback();
-		const target = "currentTarget" in e ? e.currentTarget : null;
-		try {
-			target?.releasePointerCapture(e.pointerId);
-		} catch {}
-		if (e.type === "pointerup") {
-			s.lastX = e.clientX;
-			s.lastY = e.clientY;
-		}
-		optsRef.current.onEnd?.({
-			dx: s.lastX - s.startX,
-			dy: s.lastY - s.startY,
-			x: s.lastX,
-			y: s.lastY,
-			first: false,
-			committed: s.committed
-		});
-		s.committed = false;
-	}, [disarmFallback]);
-	endRef.current = end;
-	useEffect(() => disarmFallback, [disarmFallback]);
-	return {
-		onPointerDown,
-		onPointerMove,
-		onPointerUp: end,
-		onPointerCancel: end,
-		onLostPointerCapture: end
-	};
-}
 // src/prompts.ts
 var SESSION_TITLE = (label) => `Design Tweak \u2014 ${label}`;
 var SESSION_SEED = (label, path) => `Design Tweak session for "${label}". Working directory: ${path}\nYou handle visual edit requests for this web app. For each request, edit the exact source file, then post a one-line summary. Keep responses concise.`;
@@ -2756,11 +2831,12 @@ var NO_REQUESTS = [];
 /**
 * The Design Tweak page's state, effects and actions, in the order the page
 * registers them. `DesignTweak` calls it as its first hook and renders from the
-* returned values; only `deleteReq`, with its native `confirm()`, stays in the
-* page.
+* returned values.
 */
 function useDesignTweakPageState() {
 	const ime = useImeGuard();
+	const { confirm, confirmDialog } = useConfirm();
+	const deleting = useRef(false);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const [selectedId, setSelectedId] = useState("");
@@ -3422,6 +3498,24 @@ function useDesignTweakPageState() {
 			setStatus(t("status.archive_failed", { error: errMsg(err) }));
 		}
 	}, [refresh]);
+	const deleteReq = useCallback(async (req) => {
+		if (deleting.current) return;
+		const { id, number } = req;
+		deleting.current = true;
+		try {
+			if (await confirm({
+				title: t("requests.delete_request"),
+				body: t("requests.delete_confirm", { number }),
+				confirmLabel: t("requests.delete_request")
+			}).finally(() => {
+				deleting.current = false;
+			}) !== true) return;
+			await deleteRequest(id);
+			refresh();
+		} catch (err) {
+			setStatus(t("status.delete_failed", { error: errMsg(err) }));
+		}
+	}, [confirm, refresh]);
 	const deleteComment$1 = useCallback(async (req, c) => {
 		try {
 			const out = await deleteComment(req.id, c.cid);
@@ -3598,7 +3692,6 @@ function useDesignTweakPageState() {
 		setDimsFor,
 		mode,
 		status,
-		setStatus,
 		bridgeError,
 		setBridgeError,
 		reqOpen,
@@ -3606,7 +3699,6 @@ function useDesignTweakPageState() {
 		iframeRef,
 		projects,
 		booting,
-		refresh,
 		withFollowUpLabels,
 		toggleReq,
 		postToOverlay,
@@ -3635,11 +3727,13 @@ function useDesignTweakPageState() {
 		focusComment,
 		openInChat,
 		archiveReq,
+		deleteReq,
 		deleteComment: deleteComment$1,
 		setDevServer,
 		useDetectedDevServer,
 		startDevServer: startDevServer$1,
-		setEditMode
+		setEditMode,
+		confirmDialog
 	};
 }
 function errMsg(err) {
@@ -3903,21 +3997,13 @@ function RequestGroup({ req, open, onToggle, onSend, onResend, sendMissing, send
 	});
 }
 function DesignTweak() {
-	const { ime, selectedId, ddOpen, setDdOpen, ddIn, ddTriggerRef, ddPanelRef, adding, setAdding, newPath, setNewPath, detecting, devOpen, setDevOpen, devDraft, setDevDraft, starting, devError, histOpen, setHistOpen, previewId, setPreviewNonce, dimsOpen, setDimsOpen, dims, setDimsFor, mode, status, setStatus, bridgeError, setBridgeError, reqOpen, sendingId, iframeRef, projects, booting, refresh, withFollowUpLabels, toggleReq, postToOverlay, railW, railResize, selected, connected, switchTo, connect, disconnect, removeProject, addProject, pickFolder, sendRequest, missingIds, resendRequest, previewProject, myPending, myHistory, previewSrc, previewState, previewNote, isDevServer, markFramed, pinItems, focusComment, openInChat, archiveReq, deleteComment, setDevServer, useDetectedDevServer, startDevServer, setEditMode } = useDesignTweakPageState();
-	const deleteReq = useCallback(async (req) => {
-		if (!confirm(t("requests.delete_confirm", { number: req.number }))) return;
-		try {
-			await deleteRequest(req.id);
-			refresh();
-		} catch (err) {
-			setStatus(t("status.delete_failed", { error: errMsg(err) }));
-		}
-	}, [refresh, setStatus]);
+	const { ime, selectedId, ddOpen, setDdOpen, ddIn, ddTriggerRef, ddPanelRef, adding, setAdding, newPath, setNewPath, detecting, devOpen, setDevOpen, devDraft, setDevDraft, starting, devError, histOpen, setHistOpen, previewId, setPreviewNonce, dimsOpen, setDimsOpen, dims, setDimsFor, mode, status, bridgeError, setBridgeError, reqOpen, sendingId, iframeRef, projects, booting, withFollowUpLabels, toggleReq, postToOverlay, railW, railResize, selected, connected, switchTo, connect, disconnect, removeProject, addProject, pickFolder, sendRequest, missingIds, resendRequest, previewProject, myPending, myHistory, previewSrc, previewState, previewNote, isDevServer, markFramed, pinItems, focusComment, openInChat, archiveReq, deleteReq, deleteComment, setDevServer, useDetectedDevServer, startDevServer, setEditMode, confirmDialog } = useDesignTweakPageState();
 	const HistChevron = histOpen ? ChevronDown : ChevronRight;
 	return /* @__PURE__ */ jsxs("div", {
 		className: "flex h-full min-h-0",
 		style: { padding: "8px 12px" },
 		children: [
+			confirmDialog,
 			/* @__PURE__ */ jsxs("div", {
 				className: "shrink-0 flex flex-col min-h-0",
 				style: {

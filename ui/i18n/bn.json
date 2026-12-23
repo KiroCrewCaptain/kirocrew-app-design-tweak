@@ -138,6 +138,7 @@
     "page_label": "Design Tweak"
   },
   "common": {
+    "cancel": "বাতিল",
     "send_failed": "পাঠানো যায়নি",
     "send_failed_with_error": "পাঠানো যায়নি: {{error}}",
     "accepted_body_unreadable": "সার্ভার অনুরোধ গ্রহণ করেছে, কিন্তু তার উত্তর পড়া যায়নি।",
